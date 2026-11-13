@@ -32,16 +32,3 @@ runs:
       shell: bash
       run: |
         if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
-
-    - name: oras
-      uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2
-      with:
-        version: 1.2.2
-
-    - name: butane
-      shell: bash
-      run: |
-        BUTANE_VERSION="0.27.0"
-        curl -LO "https://github.com/coreos/butane/releases/download/v${BUTANE_VERSION}/butane-x86_64-unknown-linux-gnu"
-        chmod +x "butane-x86_64-unknown-linux-gnu"
-        sudo mv "butane-x86_64-unknown-linux-gnu" /usr/local/bin/butane
