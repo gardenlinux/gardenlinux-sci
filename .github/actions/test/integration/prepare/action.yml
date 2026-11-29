@@ -1,0 +1,10 @@
+name: prepare
+description: Install the integration test dependencies and build the test guest
+runs:
+  using: "composite"
+  steps:
+    - name: Install Dependencies
+      uses: ./.github/actions/test/integration/dependencies
+    # The build steps consume the SSH identity this step generates.
+    - name: Prepare the test guest
+      uses: ./.github/actions/test/integration/guest

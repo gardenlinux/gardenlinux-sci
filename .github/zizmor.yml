@@ -5,3 +5,4 @@ rules:
       - dev.yml
       - nightly.yaml
       - test.yml
+      - action.yml
