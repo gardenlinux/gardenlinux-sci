@@ -8,14 +8,14 @@ runs:
   using: "composite"
   steps:
     - name: Install oras
-      uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2
+      uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2
       with:
         version: 1.2.2
 
     - name: Install butane
       shell: bash
       run: |
-        BUTANE_VERSION="0.24.0"
+        BUTANE_VERSION="0.29.0"
         curl -LO "https://github.com/coreos/butane/releases/download/v${BUTANE_VERSION}/butane-x86_64-unknown-linux-gnu"
         chmod +x "butane-x86_64-unknown-linux-gnu"
         sudo mv "butane-x86_64-unknown-linux-gnu" /usr/local/bin/butane
@@ -33,19 +33,14 @@ runs:
           echo "Error: image_tag must be a valid OCI tag" >&2
           exit 1
         fi
-        echo "REPO=$REPO" >> "$GITHUB_ENV"
-        echo "TAG=$TAG" >> "$GITHUB_ENV"
-        echo "ESP_SIZE=$ESP_SIZE" >> "$GITHUB_ENV"
-        echo "DISK_SIZE=$DISK_SIZE" >> "$GITHUB_ENV"
+        echo "REPO=$REPO" >> $GITHUB_ENV
+        echo "TAG=$TAG" >> $GITHUB_ENV
+        echo "ESP_SIZE=$ESP_SIZE" >> $GITHUB_ENV
+        echo "DISK_SIZE=$DISK_SIZE" >> $GITHUB_ENV
 
     - name: Validate image tag
       shell: bash
       run: |
-        if [ -z "$TAG" ]; then
-          echo "Error: image_tag is required"
-          exit 1
-        fi
-
         echo "Verifying image $TAG exists in GHCR..."
         if ! digest=$(oras resolve "$REPO:$TAG" 2>&1); then
           echo "Error: Image tag '$TAG' not found in $REPO"
@@ -74,7 +69,7 @@ runs:
       run: | # zizmor: ignore[github-env] Paths derive from validated TAG, runner metadata, and losetup.
         ESP_END="${ESP_SIZE}GiB"
         DISK_IMG="${RUNNER_TEMP}/${TAG}.img"
-        echo "DISK_IMG=$DISK_IMG" >> "$GITHUB_ENV"
+        echo "DISK_IMG=$DISK_IMG" >> $GITHUB_ENV
 
         qemu-img create "$DISK_IMG" "${DISK_SIZE}G"
         parted "$DISK_IMG" --script mklabel gpt
@@ -86,9 +81,9 @@ runs:
         parted "$DISK_IMG" --script name 2 VAR
 
         LOOPDEV=$(sudo losetup --show -fP "$DISK_IMG")
-        echo "LOOPDEV=$LOOPDEV" >> "$GITHUB_ENV"
+        echo "LOOPDEV=$LOOPDEV" >> $GITHUB_ENV
         ESP_PART="${LOOPDEV}p1"
-        echo "ESP_PART=$ESP_PART" >> "$GITHUB_ENV"
+        echo "ESP_PART=$ESP_PART" >> $GITHUB_ENV
         VAR_PART="${LOOPDEV}p2"
 
         sudo mkfs.vfat -F32 "$ESP_PART"

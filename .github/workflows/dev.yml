@@ -108,10 +108,10 @@ jobs:
 
   cleanup_images:
     name: Cleanup PR images
-    permissions:
-      packages: write
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action == 'closed' }}
     runs-on: ubuntu-24.04
+    permissions:
+      packages: write
     steps:
       - name: Cleanup OCI images via GitHub API
         env:
