@@ -37,7 +37,6 @@ jobs:
       # have a look at gardenlinux/.github/workflows/github.mjs
       target: dev
       fail_fast: true
-      #platform_test_build: false
     # secrets:
       # aws_region: ${{ secrets.AWS_REGION }}
       # aws_kms_role: ${{ secrets.KMS_SIGNING_IAM_ROLE }}
@@ -64,11 +63,11 @@ jobs:
   upload_oci:
     name: Run glcli to publish to OCI
     needs: [build]
-    # use custom upload_oci.yml as we do not sign the images
-    # uses: gardenlinux/gardenlinux/.github/workflows/upload_oci.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
     permissions:
       contents: read
       packages: write
+    # use custom upload_oci.yml as we do not sign the images
+    # uses: gardenlinux/gardenlinux/.github/workflows/upload_oci.yml@ed75af27781084f5e6742bab59b89861150098d8
     uses: ./.github/workflows/upload_oci.yml
     with:
       version: ${{ needs.build.outputs.version }}
