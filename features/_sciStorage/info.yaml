@@ -1,0 +1,2 @@
+description: "Configures iSCSI, multipath, and NFS for attaching remote storage"
+type: flag
