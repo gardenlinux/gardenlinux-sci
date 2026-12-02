@@ -241,7 +241,9 @@ EOF
 # TODO: support ignition provided configs as well
 systemd-repart --root=/ --dry-run=no --tpm2-device=auto --tpm2-pcrs=7 "$disk_dev"
 udevadm settle
-umount /sysroot
+# A mount racing in under /sysroot must not abort the install before the
+# boot entry is written: detach lazily and keep going into the reboot.
+umount /sysroot || umount -l /sysroot
 
 # manage boot entries
 # remove all HD related boot entries

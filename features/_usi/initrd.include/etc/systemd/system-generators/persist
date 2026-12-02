@@ -5,10 +5,13 @@ exec 2>&1
 
 set -Eeufo pipefail
 
+GENERATOR_DIR="$1"
+
 if ! grep -q 'ignition.firstboot=1' /proc/cmdline; then
 
 # repart should be disabled
 # TODO: find nicer way to disable
+mkdir -p "$GENERATOR_DIR"/systemd-repart.service.d
 cat > "$1/systemd-repart.service.d/override.conf" << EOF
 [Unit]
 
@@ -20,11 +23,11 @@ exit 0
 
 fi
 
-GENERATOR_DIR="$1"
 mkdir -p "$GENERATOR_DIR"/initrd.target.wants
 mkdir -p "$GENERATOR_DIR"/usi.target.wants
 mkdir -p "$GENERATOR_DIR"/systemd-repart.service.d
 mkdir -p "$GENERATOR_DIR"/sysroot-var.mount.d
+mkdir -p "$GENERATOR_DIR"/sysroot-etc.mount.d
 
 cat > "$1/systemd-repart.service.d/override.conf" << EOF
 [Unit]
@@ -52,11 +55,18 @@ ExecStart=/usr/bin/persist
 # TODO: move all this to generator
 EOF
 
-cat > "$1/sysroot-var.mount.d/override.conf" << EOF
+# sysroot-etc.mount layers the /etc overlay over /sysroot/var, so it must
+# wait for persist.service just like sysroot-var.mount. Ordering alone
+# (After=) does not hold it back when the var mount job is delayed by
+# Requires=persist.service: if persist fails, the overlay mounts anyway,
+# fails, and lands the boot in emergency mode.
+for mount in sysroot-var.mount sysroot-etc.mount; do
+	cat > "$1/$mount.d/override.conf" << EOF
 [Unit]
 Requires=persist.service
 After=persist.service
 EOF
+done
 
 cat > "$1/persist.target" << EOF
 [Unit]
