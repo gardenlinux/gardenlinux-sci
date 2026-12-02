@@ -9,11 +9,15 @@
     </os>
     <cpu mode='host-passthrough' check='none' migratable='on' />
     <devices>
+        <!-- image_type is mandatory since cloud-hypervisor v54: libvirt's ch
+             driver only sends it when the domain XML declares the format -->
         <disk type='file' device='disk'>
+            <driver type='raw' />
             <source file='/var/lib/libvirt/images/cirros.raw' />
             <target dev='hda' bus='virtio' />
         </disk>
         <disk type='file' device='cdrom'>
+            <driver type='raw' />
             <source file='/var/lib/libvirt/images/cirros-cloud-init-ds.iso' />
             <target dev='hdb' bus='virtio' />
             <readonly />
