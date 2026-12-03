@@ -78,6 +78,13 @@ export HOME=/root
 [ -f /sysroot/opt/persist/gl-oci.conf ] && . /sysroot/opt/persist/gl-oci.conf
 OCI_REPO="${OCI_REPO:-keppel.global.cloud.sap/ccloud-ghcr-io-mirror/gardenlinux/gardenlinux-sci}"
 
+# Prefer the tag this server was provisioned with (gl.url version
+# parameter) over the os-release reconstruction: on PR builds the
+# reconstructed tag was never published.
+if [ -z "${OCI_TAG:-}" ] && [[ $(</proc/cmdline) =~ (^|[[:space:]])gl\.url=[^[:space:]]*[?\&]version=([^\&[:space:]]+) ]]; then
+  OCI_TAG="${BASH_REMATCH[2]//%3A/:}"
+fi
+
 DASHED_GARDENLINUX_VERSION=${GARDENLINUX_VERSION//./-}
 # setup OCI_TAG, UKI_SHA and fetch UKI
 OCI_TAG=${OCI_TAG:-"$GARDENLINUX_VERSION-$VARIANT_ID-${DASHED_GARDENLINUX_VERSION}-$GARDENLINUX_COMMIT_ID"}
@@ -241,7 +248,6 @@ EOF
 # TODO: support ignition provided configs as well
 systemd-repart --root=/ --dry-run=no --tpm2-device=auto --tpm2-pcrs=7 "$disk_dev"
 udevadm settle
-umount /sysroot
 
 # manage boot entries
 # remove all HD related boot entries
@@ -251,6 +257,10 @@ for e in $(efibootmgr | awk '$NF ~ /^HD/ { print $1 }' | sed "s/Boot\([0-9A-F]*\
 done
 
 efibootmgr -c -L "Gardenlinux" -l '\EFI\BOOT\BOOTX64.EFI' -d /dev/disk/by-label/ESP
+
+# Write the boot entry before the unmount: it reads only the partition
+# table and NVRAM, while the unmount can fail on a busy /sysroot.
+umount /sysroot
 
 # reboot
 systemctl reboot -f
