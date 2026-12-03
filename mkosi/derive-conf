@@ -30,6 +30,11 @@ LAYERS = {
     "sci-40-libvirt": {
         "features": ["_kvmBase"],
         "must": ["libvirt-daemon"],
+        # The bp2150 suite's dnsmasq-base links libnftables.so.1 but its
+        # Depends does not pull libnftables1, and the base image ships no
+        # nftables either; without the library dnsmasq cannot start, so
+        # libvirt cannot bring up its default network.
+        "extras": ["libnftables1"],
     },
     "sci-50-virt-ch": {"features": ["_kvmCh"], "must": ["cloud-hypervisor-gl"]},
     "sci-51-virt-qemu": {"features": ["_kvmQemu"], "must": ["qemu-system-x86"]},
