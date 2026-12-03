@@ -241,7 +241,6 @@ EOF
 # TODO: support ignition provided configs as well
 systemd-repart --root=/ --dry-run=no --tpm2-device=auto --tpm2-pcrs=7 "$disk_dev"
 udevadm settle
-umount /sysroot
 
 # manage boot entries
 # remove all HD related boot entries
@@ -251,6 +250,10 @@ for e in $(efibootmgr | awk '$NF ~ /^HD/ { print $1 }' | sed "s/Boot\([0-9A-F]*\
 done
 
 efibootmgr -c -L "Gardenlinux" -l '\EFI\BOOT\BOOTX64.EFI' -d /dev/disk/by-label/ESP
+
+# Write the boot entry before the unmount: it reads only the partition
+# table and NVRAM, while the unmount can fail on a busy /sysroot.
+umount /sysroot
 
 # reboot
 systemctl reboot -f
