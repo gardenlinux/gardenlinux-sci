@@ -1,0 +1,68 @@
+name: test sysext hypervisor capabilities
+on:
+  workflow_dispatch:
+    inputs:
+      sysext_artifact:
+        description: "Raws actions artifact (signed extensions and the run certificate); see artifact_run_id"
+        type: string
+        required: true
+      artifact_run_id:
+        description: "Run ID in this repository that produced sysext_artifact (default: this run)"
+        type: string
+        required: false
+  workflow_call:
+    inputs:
+      sysext_artifact:
+        description: "Raws actions artifact (signed extensions and the run certificate); see artifact_run_id"
+        type: string
+        required: true
+      artifact_run_id:
+        description: "Run ID in this repository that produced sysext_artifact (default: this run)"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      BOOT_MAX_ITER: 360   # 60 min at 10 s per poll
+      VERIFY_MAX_ITER: 90  # 15 min at 10 s per poll
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Prepare the test environment
+        uses: ./.github/actions/test/integration/prepare
+      - name: Build sysext
+        uses: ./.github/actions/test/integration/build-sysext
+        with:
+          sysext_artifact: ${{ inputs.sysext_artifact }}
+          artifact_run_id: ${{ inputs.artifact_run_id }}
+      - name: Setup
+        uses: ./.github/actions/test/integration/setup
+      - name: Test QEMU
+        timeout-minutes: 120
+        uses: ./.github/actions/test/integration/test/migrate
+        with:
+          vm_name: VM-QEMU
+          definition: ./.github/actions/test/integration/test/migrate/qemu.xml
+          destination: qemu+ssh://root@192.168.122.3/system
+          guest_ip: 192.168.222.2
+          storage: local
+      - name: Test CloudHypervisor
+        timeout-minutes: 180
+        uses: ./.github/actions/test/integration/test/migrate
+        with:
+          vm_name: VM-CHV
+          connection: "-c ch:///session"
+          definition: ./.github/actions/test/integration/test/migrate/cloudhypervisor.xml
+          destination: ch+ssh://root@192.168.122.3/system
+          guest_ip: 192.168.222.3
+      - name: Collect Debug Logs
+        if: always()
+        uses: ./.github/actions/test/integration/collect-logs
