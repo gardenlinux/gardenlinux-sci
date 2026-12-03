@@ -78,6 +78,13 @@ export HOME=/root
 [ -f /sysroot/opt/persist/gl-oci.conf ] && . /sysroot/opt/persist/gl-oci.conf
 OCI_REPO="${OCI_REPO:-keppel.global.cloud.sap/ccloud-ghcr-io-mirror/gardenlinux/gardenlinux-sci}"
 
+# Prefer the tag this server was provisioned with (gl.url version
+# parameter) over the os-release reconstruction: on PR builds the
+# reconstructed tag was never published.
+if [ -z "${OCI_TAG:-}" ] && [[ $(</proc/cmdline) =~ (^|[[:space:]])gl\.url=[^[:space:]]*[?\&]version=([^\&[:space:]]+) ]]; then
+  OCI_TAG="${BASH_REMATCH[2]//%3A/:}"
+fi
+
 DASHED_GARDENLINUX_VERSION=${GARDENLINUX_VERSION//./-}
 # setup OCI_TAG, UKI_SHA and fetch UKI
 OCI_TAG=${OCI_TAG:-"$GARDENLINUX_VERSION-$VARIANT_ID-${DASHED_GARDENLINUX_VERSION}-$GARDENLINUX_COMMIT_ID"}
