@@ -11,6 +11,13 @@ on:
     paths-ignore:
       - "**/README.md"
       - "docs/**"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "gardenlinux-sci ref to build the sysexts from (branch, tag or SHA; empty: this commit)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -46,7 +53,8 @@ jobs:
   build:
     needs: [set_version]
     # Do not run the privileged upstream build against fork PR code.
-    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository) }}
+    # A ref dispatch builds only sysexts.
+    if: ${{ (github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository)) && (github.event_name != 'workflow_dispatch' || inputs.ref == '') }}
     # Required by the pinned upstream workflow, including for target: dev.
     permissions:
       contents: read
@@ -64,6 +72,96 @@ jobs:
       # aws_kms_role: ${{ secrets.KMS_SIGNING_IAM_ROLE }}
       # aws_oidc_session: ${{ secrets.AWS_OIDC_SESSION }}
       # secureboot_db_kms_arn: ${{ secrets.SECUREBOOT_DB_KMS_ARN }}
+
+  build_sysext:
+    name: Build sysext images
+    if: ${{ github.event_name != 'pull_request' || github.event.action != 'closed' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Checkout the ref under test
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.ref != '' }}
+        shell: bash
+        env:
+          SCI_REF: ${{ inputs.ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # inputs.ref is caller-supplied. Resolve it server-side to a commit
+          # in this repository, then fetch only that sha; the caller's string
+          # never reaches git.
+          if [[ ! "$SCI_REF" =~ ^[A-Za-z0-9_./][A-Za-z0-9._/-]*$ ]] || [[ "$SCI_REF" == *..* ]]; then
+            echo "ref '$SCI_REF' is not a valid ref name in $GITHUB_REPOSITORY" >&2
+            exit 1
+          fi
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SCI_REF}" --jq .sha) ||
+            { echo "ref '$SCI_REF' does not exist in $GITHUB_REPOSITORY" >&2; exit 1; }
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] ||
+            { echo "ref '$SCI_REF' did not resolve to a commit sha in $GITHUB_REPOSITORY" >&2; exit 1; }
+          GIT_TERMINAL_PROMPT=0 git clone --quiet "https://github.com/${GITHUB_REPOSITORY}.git" ref
+          git -C ref fetch --quiet origin "$sha"
+          git -C ref checkout --quiet FETCH_HEAD
+          git -C ref submodule update --init --recursive
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          # The cache scan follows the absolute symlinks in the feature tree and
+          # fails on the ones the runner cannot read.
+          enable-cache: false
+
+      # mkosi builds through unprivileged user namespaces, which the runner's
+      # AppArmor profile blocks by default.
+      - name: Build sysext images
+        env:
+          SCI_REF: ${{ inputs.ref || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          MKOSI="mkosi @ git+https://github.com/systemd/mkosi.git@v27.1"
+          test -s mkosi/mkosi.key || uv tool run --from "$MKOSI" mkosi --directory mkosi genkey
+          args=()
+          if [ -n "$SCI_REF" ]; then
+            version=$(cat ref/VERSION)
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
+              { echo "ref $SCI_REF pins no release version (VERSION=$version)" >&2; exit 1; }
+            # GEP-33: the epoch ignores a pre-release suffix.
+            epoch=$(bash ref/bin/garden-version --epoch "${version%%-*}")
+            args+=(
+              --release "$version"
+              --source-date-epoch "$epoch"
+              --build-sources= --build-sources "$PWD/ref:sci" --build-sources "$PWD/mkosi:config"
+            )
+          fi
+          uv tool run --from "$MKOSI" mkosi --directory mkosi "${args[@]}" build
+
+      - name: Stage the sysext artifact flat
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage=.build/sysext-artifact
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp .build/mkosi/output/*.raw "$stage"/
+          cp .build/mkosi/output/*.roothash "$stage"/
+          cp mkosi/mkosi.crt "$stage"/
+          # mkosi.sync resolves the base and writes the pin next to its cache.
+          cp mkosi/base-image/base-image.pin "$stage"/
+
+      - name: Upload sysext artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sysext-raws
+          # A glob under one directory makes that directory the least common
+          # ancestor, so the artifact is flat; the sci-40 tar is not staged.
+          path: .build/sysext-artifact/*
+          retention-days: 7
+          if-no-files-found: error
 
   meta:
     name: Compute image metadata
