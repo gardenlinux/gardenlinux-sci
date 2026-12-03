@@ -1,0 +1,83 @@
+name: build-sysext
+description: Prepare the sysext HyperVisor base from a downloaded raws artifact
+inputs:
+  sysext_artifact:
+    description: "Raws actions artifact (signed extensions and the run certificate)"
+    required: true
+  artifact_run_id:
+    description: "Run ID in this repository that produced sysext_artifact (default: this run)"
+    required: false
+    default: ""
+runs:
+  using: "composite"
+  steps:
+    - name: Download the sysext raws artifact
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.sysext_artifact }}
+        path: .build/ci-sysext-hv/raws
+        run-id: ${{ inputs.artifact_run_id || github.run_id }}
+        github-token: ${{ github.token }}
+    - name: Seed the base pin shipped with the artifact
+      shell: bash
+      env:
+        RAWS_DIR: .build/ci-sysext-hv/raws
+      run: |
+        set -euo pipefail
+        pin="$RAWS_DIR/base-image.pin"
+        if [ -f "$pin" ]; then
+          # "<suite> <sha256> <url>": mkosi.sync consumes it verbatim
+          # instead of resolving via the release API, so this run fetches
+          # the exact base the raws were built against.
+          mkdir -p "${GITHUB_WORKSPACE}/mkosi/base-image"
+          cp "$pin" "${GITHUB_WORKSPACE}/mkosi/base-image/base-image.pin"
+          echo "using the base pin shipped with the artifact: $pin"
+        else
+          echo "notice: the artifact ships no base-image.pin; mkosi.sync will resolve via the release API" >&2
+        fi
+    - name: Fetch the pinned base image
+      shell: bash
+      run: |
+        set -euo pipefail
+        SRCDIR="${GITHUB_WORKSPACE}/mkosi" bash "${GITHUB_WORKSPACE}/mkosi/mkosi.sync"
+        # The workspace sits under the runner home, which the libvirt qemu
+        # user cannot traverse; keep the backing chain under /opt/hv.
+        install -D -m 644 "${GITHUB_WORKSPACE}/mkosi/base-image/base.qcow2" /opt/hv/base.qcow2
+    - name: Stage the raws and the certificate
+      shell: bash
+      env:
+        RAWS_DIR: .build/ci-sysext-hv/raws
+      run: |
+        set -euo pipefail
+        [ ! -e /opt/hv/extensions ] || { echo "refusing to reuse /opt/hv/extensions" >&2; exit 1; }
+        [ -s /opt/ssh_host_ed25519_key.pub ] || { echo "missing /opt/ssh_host_ed25519_key.pub, the guest action must run first" >&2; exit 1; }
+        shopt -s nullglob
+        raws=("$RAWS_DIR"/sci-*.raw)
+        [ "${#raws[@]}" -gt 0 ] && [ -f "$RAWS_DIR/mkosi.crt" ] ||
+          { echo "missing sci-*.raw or mkosi.crt in $RAWS_DIR" >&2; exit 1; }
+        mkdir -p /opt/hv/disks /opt/hv/extensions
+        for raw in "${raws[@]}"; do
+          base=${raw##*/}
+          mkdir -p "/opt/hv/extensions/${base%%_*}.raw.v"
+          cp "$raw" "/opt/hv/extensions/${base%%_*}.raw.v/"
+        done
+        cp "$RAWS_DIR/mkosi.crt" /opt/hv/extensions/verity.crt
+    - name: Define the HV domains
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        network="${HV_NETWORK:-default}"
+        domains=(HV1:52:54:00:12:34:56 HV2:52:54:00:65:43:21)
+        # The whitelist leaves $SSHD_OPTS for guest-side expansion; all
+        # substituted values are CI-controlled.
+        for domain in "${domains[@]}"; do
+          export HV_NAME="${domain%%:*}" MAC="${domain#*:}"
+          export DISK_PREFIX=/opt/hv/disks NETWORK="$network" EXPORT_DIR=/opt/hv/extensions
+          export SSH_PUBLIC_KEY="$(cat /opt/ssh_host_ed25519_key.pub)"
+          envsubst '$HV_NAME $MAC $DISK_PREFIX $NETWORK $EXPORT_DIR $SSH_PUBLIC_KEY' \
+            < "${ACTION_PATH}/hv-sysext.xml" > "/opt/hv/${HV_NAME}.xml"
+          qemu-img create -q -f qcow2 -F qcow2 -b /opt/hv/base.qcow2 "/opt/hv/disks/${HV_NAME}.qcow2"
+          chmod 666 "/opt/hv/disks/${HV_NAME}.qcow2"
+        done
