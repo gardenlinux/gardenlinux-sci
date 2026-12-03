@@ -5,10 +5,13 @@ exec 2>&1
 
 set -Eeufo pipefail
 
+GENERATOR_DIR="$1"
+
 if ! grep -q 'ignition.firstboot=1' /proc/cmdline; then
 
 # repart should be disabled
 # TODO: find nicer way to disable
+mkdir -p "$GENERATOR_DIR"/systemd-repart.service.d
 cat > "$1/systemd-repart.service.d/override.conf" << EOF
 [Unit]
 
@@ -20,7 +23,6 @@ exit 0
 
 fi
 
-GENERATOR_DIR="$1"
 mkdir -p "$GENERATOR_DIR"/initrd.target.wants
 mkdir -p "$GENERATOR_DIR"/usi.target.wants
 mkdir -p "$GENERATOR_DIR"/systemd-repart.service.d
