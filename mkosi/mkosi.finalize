@@ -1,0 +1,8 @@
+#!/bin/sh
+# mkosi writes extension-release.<output> (<image>_<version>), whereas
+# systemd-sysext and systemd.v(7) match extension-release.<image>.
+set -eu
+extdir="$BUILDROOT/usr/lib/extension-release.d"
+if [ -n "${IMAGE_VERSION:-}" ] && [ -f "$extdir/extension-release.${SUBIMAGE}_${IMAGE_VERSION}" ]; then
+    mv "$extdir/extension-release.${SUBIMAGE}_${IMAGE_VERSION}" "$extdir/extension-release.${SUBIMAGE}"
+fi

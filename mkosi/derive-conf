@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+# ConfigureScript: derive each layer's Seed, Packages, and ExtraTrees from
+# features/*/{pkg.include,file.include/usr}.
+# stdin/stdout carry the per-image mkosi config as JSON (mkosi v27.1 contract).
+# The feature dirs resolve inside $SRCDIR (the build source), so a ref build
+# derives from that ref's features; a plain build derives from the checkout.
+import hashlib
+import json
+import os
+import re
+import shlex
+import sys
+from pathlib import Path
+
+# What each layer ships. Features contribute their direct pkg.include and
+# file.include/usr payloads without recursing into info.yaml. A must package
+# is a contract the ref has to keep, so a ref that drops one fails here
+# instead of building a thinner layer.
+LAYERS = {
+    "sci-10-base": {
+        "features": ["scibase", "_scicommon"],
+        "must": ["conntrack", "parted"],
+    },
+    "sci-20-compute": {"features": ["sci"]},
+    "sci-21-network": {"features": ["_sciNetwork"], "must": ["openvswitch-switch"]},
+    "sci-22-storage": {
+        "features": ["_sciStorage"],
+        "must": ["multipath-tools", "open-iscsi"],
+    },
+    "sci-40-libvirt": {
+        "features": ["_kvmBase"],
+        "must": ["libvirt-daemon"],
+    },
+    "sci-50-virt-ch": {"features": ["_kvmCh"], "must": ["cloud-hypervisor-gl"]},
+    "sci-51-virt-qemu": {"features": ["_kvmQemu"], "must": ["qemu-system-x86"]},
+    "sci-60-dev": {"features": ["_dev"], "must": ["vim", "dpkg-dev"]},
+}
+
+ARCH_CONDITIONAL = re.compile(
+    r"\$\(if \[ \$arch = (amd64|arm64) \]; then echo (\S+); fi\)"
+)
+
+
+def parse_pkg_include(path):
+    """Return the packages a feature's pkg.include selects for this build."""
+    packages = []
+    for line in path.read_text().splitlines():
+        match = ARCH_CONDITIONAL.fullmatch(line.strip())
+        if match:
+            if match.group(1) == "amd64":
+                packages.append(match.group(2))
+            continue
+        try:
+            packages.extend(shlex.split(line, comments=True))
+        except ValueError as error:
+            sys.exit(f"unsupported pkg.include syntax in {path}: {error}")
+    return [package.replace("$arch", "amd64") for package in packages]
+
+
+def derived_seed(image, release):
+    """The seed convention: sha256('sci:<suite>:<layer>') as 8-4-4-4-12."""
+    digest = hashlib.sha256(f"sci:{release}:{image}".encode()).hexdigest()
+    return (
+        f"{digest[:8]}-{digest[8:12]}-{digest[12:16]}-{digest[16:20]}-{digest[20:32]}"
+    )
+
+
+config = json.load(sys.stdin)
+image = config["Image"]
+release = os.environ.get("RELEASE")
+if not release:
+    sys.exit("derive-conf needs RELEASE")
+
+srcdir = Path(os.environ.get("SRCDIR", "/work/src"))
+features = srcdir / "sci/features"
+host_sci = next(
+    bs["Source"] for bs in config["BuildSources"] if bs.get("Target") == "sci"
+)
+
+config["Seed"] = derived_seed(image, release)
+
+layer = LAYERS[image]
+packages = []
+extra_trees = []
+for feature in layer.get("features", []):
+    feature_dir = features / feature
+    if not feature_dir.is_dir():
+        sys.exit(f"{image}: missing feature directory {feature_dir}")
+    include = feature_dir / "pkg.include"
+    if include.is_file():
+        packages.extend(parse_pkg_include(include))
+    if (feature_dir / "file.include/usr").is_dir():
+        extra_trees.append(
+            {
+                "Source": f"{host_sci}/features/{feature}/file.include/usr",
+                "Target": "/usr",
+            }
+        )
+packages.extend(layer.get("extras", []))
+
+packages = sorted(set(packages))
+for package in layer.get("must", []):
+    if package not in packages:
+        sys.exit(f"{image}: contract package {package} missing from the ref's features")
+
+config["Packages"] = packages
+config["ExtraTrees"] = extra_trees + config.get("ExtraTrees", [])
+print(json.dumps(config, indent=2, ensure_ascii=False))
