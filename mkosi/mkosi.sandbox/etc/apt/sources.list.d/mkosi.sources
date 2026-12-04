@@ -1,0 +1,7 @@
+Types: deb
+URIs: https://packages.gardenlinux.io/gardenlinux
+# Rewritten by mkosi.sync from Release=; the committed value is a fallback
+# for direct sandbox use only.
+Suites: 2150.17.0
+Components: main
+Signed-By: /usr/share/keyrings/gardenlinux.gpg
