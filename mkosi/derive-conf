@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+# ConfigureScript: derive each layer's Seed, Packages, and ExtraTrees from
+# features/*/{pkg.include,file.include/usr}. stdin/stdout carry the per-image
+# mkosi config as JSON. Feature paths resolve inside the selected build source,
+# so a ref build derives from that ref's features; a plain build derives from
+# the checkout.
+import hashlib
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+LAYERS = {
+    "sci-10-base": ["scibase", "_scicommon"],
+    "sci-20-compute": ["sci"],
+    "sci-21-network": ["_sciNetwork"],
+    "sci-22-storage": ["_sciStorage"],
+    "sci-40-libvirt": ["_kvmBase"],
+    "sci-50-virt-ch": ["_kvmCh"],
+    "sci-51-virt-qemu": ["_kvmQemu"],
+    "sci-60-dev": ["_dev"],
+}
+
+PKG_INCLUDE_ENTRY = re.compile(
+    r"""
+    ^[ \t]*
+    (?:
+        (?P<package>[^\s#]+)
+      | \$\(\s*if\s+\[\s+\$arch\s*=\s*(?P<arch>amd64|arm64)\s*\]
+            \s*;?\s*then\s+echo\s+(?P<conditional>[^\s;#)]+)\s*;?\s*fi\s*\)
+    )
+    [ \t]*(?:\#[^\r\n]*)?$
+    """,
+    re.MULTILINE | re.VERBOSE,
+)
+
+
+def parse_pkg_include(path):
+    """Return the packages a feature's pkg.include selects for this build."""
+    packages = []
+    for package, arch, conditional in PKG_INCLUDE_ENTRY.findall(path.read_text()):
+        if package:
+            packages.append(package.replace("$arch", "amd64"))
+        elif arch == "amd64":
+            packages.append(conditional)
+    return packages
+
+
+def derived_seed(image, release):
+    """The seed convention: sha256('sci:<suite>:<layer>') as 8-4-4-4-12."""
+    digest = hashlib.sha256(f"sci:{release}:{image}".encode()).hexdigest()
+    return (
+        f"{digest[:8]}-{digest[8:12]}-{digest[12:16]}-{digest[16:20]}-{digest[20:32]}"
+    )
+
+
+config = json.load(sys.stdin)
+image = config["Image"]
+release = os.environ.get("RELEASE")
+if not release:
+    sys.exit("derive-conf needs RELEASE")
+
+srcdir = Path(os.environ.get("SRCDIR", "/work/src"))
+features = srcdir / "sci/features"
+host_sci = next(
+    bs["Source"] for bs in config["BuildSources"] if bs.get("Target") == "sci"
+)
+
+config["Seed"] = derived_seed(image, release)
+
+packages = list(config.get("Packages", []))
+extra_trees = []
+for feature in LAYERS[image]:
+    feature_dir = features / feature
+    if not feature_dir.is_dir():
+        sys.exit(f"{image}: missing feature directory {feature_dir}")
+    include = feature_dir / "pkg.include"
+    if include.is_file():
+        packages.extend(parse_pkg_include(include))
+    if (feature_dir / "file.include/usr").is_dir():
+        extra_trees.append(
+            {
+                "Source": f"{host_sci}/features/{feature}/file.include/usr",
+                "Target": "/usr",
+            }
+        )
+
+config["Packages"] = sorted(set(packages))
+config["ExtraTrees"] = extra_trees + config.get("ExtraTrees", [])
+print(json.dumps(config, indent=2, ensure_ascii=False))
