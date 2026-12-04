@@ -70,6 +70,15 @@ jobs:
     uses: ./.github/workflows/upload_oci.yml
     with:
       version: ${{ needs.build.outputs.version }}
+      # controlplane images publish on major/minor releases only, not
+      # on patch releases; dev builds are schedule-only
+      flavor_filter: >-
+        ${{
+          github.event_name == 'workflow_dispatch'
+          && !endsWith(needs.build.outputs.version, '.0')
+          && '--exclude ''bare-*'' --exclude ''baremetal-controlplane*'''
+          || ''
+        }}
   test:
     name: Test nightly image
     needs: [meta, upload_oci]
