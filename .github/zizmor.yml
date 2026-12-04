@@ -6,3 +6,4 @@ rules:
       - nightly.yaml
       - test.yml
       - action.yml
+      - test-sysext.yml
