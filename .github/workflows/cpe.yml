@@ -24,10 +24,11 @@ jobs:
       - name: Generate CPE
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          podman run --rm -i ghcr.io/gardenlinux/cpe:latest \
+          podman run --rm -i --env GH_TOKEN ghcr.io/gardenlinux/cpe:latest \
               -p "$RELEASE_VERSION" --repo=gardenlinux/gardenlinux-sci \
               --cpe-edition=sci \
             | tail -n1 > gardenlinux-cpe.json
