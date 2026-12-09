@@ -1,5 +1,11 @@
 name: nightly
 on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to build"
+        type: string
+        required: true
   schedule:
     - cron: "0 6 * * *"
   # triggered manually
