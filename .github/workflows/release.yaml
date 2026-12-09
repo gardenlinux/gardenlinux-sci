@@ -69,8 +69,35 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      packages: read
     steps:
-      - name: Create empty draft release
+      - name: Checkout tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install ORAS
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2
+        with:
+          version: 1.2.2
+
+      - name: Generate release notes from the published image
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_USERNAME: ${{ github.repository_owner }}
+          OCI_REPOSITORY: ghcr.io/${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$GH_TOKEN" | oras login -u "$REGISTRY_USERNAME" --password-stdin ghcr.io
+          python3 .github/scripts/generate-release-notes.py \
+            --repository "${OCI_REPOSITORY,,}" \
+            --version "$RELEASE_TAG" \
+            --commit "$(git rev-parse HEAD)" \
+            --output "$RUNNER_TEMP/release-notes.md"
+
+      - name: Create draft release with generated notes
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -91,7 +118,7 @@ jobs:
               --verify-tag \
               --draft \
               --title "$RELEASE_TAG" \
-              --notes "" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" \
               --latest=false
           fi
 
