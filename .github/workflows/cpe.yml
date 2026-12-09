@@ -27,7 +27,9 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          podman run --rm -i ghcr.io/gardenlinux/cpe:latest -p "$RELEASE_VERSION" \
+          podman run --rm -i ghcr.io/gardenlinux/cpe:latest \
+              -p "$RELEASE_VERSION" --repo=gardenlinux/gardenlinux-sci \
+              --cpe-edition=sci \
             | tail -n1 > gardenlinux-cpe.json
           jq -e . gardenlinux-cpe.json > /dev/null
 
