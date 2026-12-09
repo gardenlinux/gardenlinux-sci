@@ -23,6 +23,11 @@ jobs:
       - name: Check workflow syntax and shell scripts
         run: |
           shellcheck --version
-          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          # actionlint does not yet recognize GitHub's $/ self-repository syntax.
+          # Ignore only its format diagnostic for these two workflow calls.
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 \
+            -ignore '^reusable workflow call "\$/\.github/workflows/(nightly\.yaml|cpe\.yml)" at "uses" is not following the format '
+      - name: Test release note generation
+        run: python3 -B -m unittest discover -s .github/scripts/tests -v
       - name: Check workflow security
         run: pipx run --spec zizmor==1.33.1 zizmor --offline --strict-collection --collect=all --format=github .github
