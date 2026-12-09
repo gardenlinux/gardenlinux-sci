@@ -1,0 +1,105 @@
+name: release
+
+on:
+  push:
+    tags:
+      - '[0-9]*.[0-9]*.[0-9]*'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate release tag
+    if: github.event.deleted == false
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Validate version and release branch
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$RELEASE_TAG" =~ ^([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+
+          branch="rel-${BASH_REMATCH[1]}-dev"
+
+          if ! git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+            echo "Release branch does not exist: $branch" >&2
+            exit 1
+          fi
+
+          # Allow a release from any commit reachable from its release branch.
+          if ! git merge-base --is-ancestor HEAD "refs/remotes/origin/$branch"; then
+            echo "Tagged commit is not on $branch" >&2
+            exit 1
+          fi
+
+          if [[ "$(tr -d '\r\n' < VERSION)" != "$RELEASE_TAG" ]]; then
+            echo "Tag must match VERSION in the tagged commit" >&2
+            exit 1
+          fi
+
+  build_publish_test:
+    name: Build, publish, and test release
+    needs: [validate]
+    permissions:
+      contents: read
+      actions: write
+      id-token: write
+      packages: write
+    # Use the pipeline and upstream workflow pins from the tagged commit.
+    uses: $/.github/workflows/nightly.yaml
+    with:
+      version: ${{ github.ref_name }}
+
+  create_draft:
+    name: Create draft release
+    needs: [build_publish_test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Create empty draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          # Allow reruns without overwriting release notes or publishing a draft.
+          if is_draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft'); then
+            if [[ "$is_draft" != "true" ]]; then
+              echo "Release $RELEASE_TAG already exists and is not a draft" >&2
+              exit 1
+            fi
+            echo "Draft release $RELEASE_TAG already exists"
+          else
+            gh release create "$RELEASE_TAG" \
+              --verify-tag \
+              --draft \
+              --title "$RELEASE_TAG" \
+              --notes "" \
+              --latest=false
+          fi
+
+  cpe:
+    name: Generate and upload CPE
+    needs: [create_draft]
+    permissions:
+      contents: write
+    uses: $/.github/workflows/cpe.yml
+    with:
+      version: ${{ github.ref_name }}
