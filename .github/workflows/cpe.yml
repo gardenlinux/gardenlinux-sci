@@ -1,0 +1,49 @@
+name: Generate and upload CPE to a draft release
+
+# Adapted from gardenlinux/.github/workflows/cpe.yml, which is dispatch-only.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Pull CPE generator container
+        run: podman pull ghcr.io/gardenlinux/cpe:latest
+
+      - name: Generate CPE
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          podman run --rm -i ghcr.io/gardenlinux/cpe:latest \
+              -p "$RELEASE_VERSION" --repo=gardenlinux/gardenlinux-sci \
+              --cpe-edition=sci \
+            | tail -n1 > gardenlinux-cpe.json
+          jq -e . gardenlinux-cpe.json > /dev/null
+
+      - name: Upload CPE asset without publishing the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          is_draft=$(gh release view "$RELEASE_VERSION" --json isDraft --jq '.isDraft')
+          if [[ "$is_draft" != "true" ]]; then
+            echo "Release $RELEASE_VERSION must exist and be a draft" >&2
+            exit 1
+          fi
+          gh release upload "$RELEASE_VERSION" gardenlinux-cpe.json --clobber
