@@ -1,0 +1,81 @@
+#!/bin/bash
+# Fetch the Garden Linux archives used by BaseTrees= and the guest disks.
+#
+# The base is selected by one of:
+#   - $RELEASE (mkosi sets it from Release= or --release). The suite and
+#     GitHub release tag use the upstream release below the patch part:
+#     2150.17.1 -> 2150.17.0; for pre-2015 lines, 1877.30.0 -> 1877.30.
+#   - A raws-artifact pin at base-image/base-image.pin
+#     ("<suite> <sha256> <url>"), used verbatim without the API so tests
+#     fetch the exact base the raws were built against.
+# The resolved pin is written back to the cache and staged into the
+# artifact by CI.
+set -euo pipefail
+
+# Under mkosi the config directory (this tree's mkosi/) is mounted at
+# $SRCDIR/config, read-write. Outside mkosi, pass SRCDIR=<repo>/mkosi.
+configdir="${SRCDIR:?SRCDIR is not set}"
+[ -d "$configdir/mkosi.sandbox" ] || configdir="$SRCDIR/config"
+cache="$configdir/base-image"
+rootfs="$cache/rootfs.tar"
+disk="$cache/base.qcow2"
+resolved="$cache/base-image.pin"
+sources="$configdir/mkosi.sandbox/etc/apt/sources.list.d/mkosi.sources"
+
+mkdir -p "$cache"
+
+if [ -s "$resolved" ] && [ -z "${RELEASE:-}" ]; then
+    # Without RELEASE, a seeded pin is authoritative; do not re-resolve it.
+    read -r suite expected url <"$resolved"
+else
+    release="${RELEASE:?mkosi.sync needs RELEASE or a seeded base-image/base-image.pin}"
+    release=${release%%-*}
+    [[ $release =~ ^([0-9]+)\.([0-9]+)(\.[0-9]+)?$ ]] ||
+        { echo "cannot derive a base release from $release" >&2; exit 1; }
+    major=${BASH_REMATCH[1]}
+    suite="$major.${BASH_REMATCH[2]}"
+    (( 10#$major >= 2015 )) && suite+=".0"
+
+    auth=()
+    [ -n "${GITHUB_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+    api=https://api.github.com/repos/gardenlinux/gardenlinux/releases/tags
+    meta=$(curl -sfL "${auth[@]}" "$api/$suite") ||
+        { echo "no gardenlinux release for $release (tried $suite)" >&2; exit 1; }
+    read -r expected url < <(jq -r '.assets[]
+        | select(.name | test("^openstack-gardener_prod-amd64-.*\\.tar\\.xz$")
+                 and (test("\\.logs\\.tar\\.xz$") | not))
+        | "\(.digest | ltrimstr("sha256:")) \(.browser_download_url)"' <<<"$meta" | head -n1)
+    [ -n "$expected" ] || { echo "no openstack-gardener_prod-amd64 asset for $release" >&2; exit 1; }
+fi
+
+printf '%s %s %s\n' "$suite" "$expected" "$url" >"$resolved"
+
+sed -i "s/^Suites:.*/Suites: $suite/" "$sources"
+grep -qx "Suites: $suite" "$sources" || { echo "failed to set Suites: $suite" >&2; exit 1; }
+
+if [ -s "$rootfs" ] && [ -s "$disk" ] &&
+    cmp --silent "$cache/extracted.pin" "$resolved"; then
+    exit 0
+fi
+
+name=$(basename "$url" .tar.xz)
+tarball="$cache/$name.tar.xz"
+
+# A cached archive counts only when its digest matches the pin.
+if [ -s "$tarball" ] && ! echo "$expected  $tarball" | sha256sum --check --status; then
+    echo "cached $(basename "$tarball") does not match $expected; fetching again" >&2
+    rm -f "$tarball"
+fi
+if [ ! -s "$tarball" ]; then
+    curl -fL --retry 3 --retry-delay 5 -o "$tarball.part" "$url"
+    mv "$tarball.part" "$tarball"
+fi
+echo "$expected  $tarball" | sha256sum --check --status ||
+    { echo "$tarball does not match $expected" >&2; exit 1; }
+
+work=$(mktemp -d "$cache/.extract.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+tar -xf "$tarball" -C "$work" -- "$name.tar" "$name.qcow2"
+mv "$work/$name.tar" "$rootfs"
+mv "$work/$name.qcow2" "$disk"
+cp "$resolved" "$cache/extracted.pin"
