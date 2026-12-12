@@ -24,9 +24,9 @@ jobs:
         run: |
           shellcheck --version
           # actionlint does not yet recognize GitHub's $/ self-repository syntax.
-          # Ignore only its format diagnostic for these two workflow calls.
+          # Ignore only its format diagnostic for these local workflow calls.
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 \
-            -ignore '^reusable workflow call "\$/\.github/workflows/(nightly\.yaml|cpe\.yml)" at "uses" is not following the format '
+            -ignore '^reusable workflow call "\$/\.github/workflows/(nightly\.yaml|cpe\.yml|apt-repo\.yml)" at "uses" is not following the format '
       - name: Test release note generation
         run: python3 -B -m unittest discover -s .github/scripts/tests -v
       - name: Check workflow security

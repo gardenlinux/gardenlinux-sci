@@ -25,5 +25,3 @@ libvirt-daemon-system
 libvirt0
 libxml2-utils
 swtpm
-wget
-xz-utils

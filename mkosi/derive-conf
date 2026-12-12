@@ -66,8 +66,22 @@ features = srcdir / "sci/features"
 host_sci = next(
     bs["Source"] for bs in config["BuildSources"] if bs.get("Target") == "sci"
 )
+host_config = next(
+    bs["Source"] for bs in config["BuildSources"] if bs.get("Target") == "config"
+)
 
 config["Seed"] = derived_seed(image, release)
+
+apt_dir = srcdir / "config/base-image/apt"
+if (apt_dir / "InRelease").is_file() and (apt_dir / "repo-sign.gpg").is_file():
+    config["SandboxTrees"] = [
+        *config.get("SandboxTrees", []),
+        {"Source": f"{host_config}/base-image/apt", "Target": "/var/local/sci-apt"},
+        {
+            "Source": f"{host_config}/sci-apt.sources",
+            "Target": "/etc/apt/sources.list.d/sci-apt.sources",
+        },
+    ]
 
 packages = list(config.get("Packages", []))
 extra_trees = []

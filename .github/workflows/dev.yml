@@ -93,6 +93,25 @@ jobs:
           persist-credentials: false
           submodules: recursive
 
+      - name: Install ORAS
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2
+        with:
+          version: 1.2.2
+
+      - name: Fetch backport APT archive
+        shell: bash
+        env:
+          SCI_APT_REPO: ghcr.io/${{ github.repository }}/apt
+          SCI_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SCI_REF" ]; then
+            version=$(tr -d '\r\n' < ref/VERSION)
+          else
+            version=$(sed -n 's/^Release=//p' mkosi/mkosi.conf | head -n1)
+          fi
+          ./bin/fetch-sci-apt --optional "$version" mkosi/base-image/apt
+
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
