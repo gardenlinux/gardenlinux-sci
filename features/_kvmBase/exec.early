@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+
+set -eufo pipefail
+
+if [ -f /builder/.build/apt/InRelease ] && [ -f /builder/.build/apt/repo-sign.gpg ]; then
+  install -D -m 644 /builder/.build/apt/repo-sign.gpg /etc/apt/keyrings/sci-apt.gpg
+  cat > /etc/apt/sources.list.d/sci-apt.sources <<'EOF'
+Types: deb
+URIs: file:///builder/.build/apt
+Suites: ./
+Signed-By: /etc/apt/keyrings/sci-apt.gpg
+EOF
+  apt-get update
+fi

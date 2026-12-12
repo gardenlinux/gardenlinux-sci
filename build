@@ -105,6 +105,12 @@ if [ "$resolve_cname" = 1 ]; then
 	exit 0
 fi
 
+if [ -n "${SCI_APT_REF:-}" ] || { [ -f package-releases ] && [[ "$default_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; }; then
+	CONTAINER_ENGINE="$container_engine" ./bin/fetch-sci-apt "$default_version" "$target_dir/apt"
+else
+	rm -rf "$target_dir/apt"
+fi
+
 make_opts=(
 	REPO="$repo"
 	COMMIT="$commit"

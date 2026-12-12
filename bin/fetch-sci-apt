@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Fetch a signed SCI backport APT archive from GHCR into a local directory.
+# Usage: bin/fetch-sci-apt [--optional] <version> <dest-dir>
+set -euo pipefail
+
+optional=false
+if [ "${1:-}" = "--optional" ]; then
+  optional=true
+  shift
+fi
+
+if [ $# -ne 2 ]; then
+  echo "Usage: $0 [--optional] <version> <dest-dir>" >&2
+  exit 1
+fi
+
+version=$1
+dest=$2
+repo=${SCI_APT_REPO:-ghcr.io/gardenlinux/gardenlinux-sci/apt}
+repo=${repo,,}
+ref=${SCI_APT_REF:-$repo:$version}
+
+mkdir -p "$(dirname "$dest")"
+work=$(mktemp -d "$(dirname "$dest")/.apt.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+pull() {
+  if command -v oras >/dev/null 2>&1; then
+    oras pull --registry-config /dev/null --output "$work" "$ref"
+  else
+    "${CONTAINER_ENGINE:-podman}" run --rm -v "$work:/work" -w /work \
+      ghcr.io/oras-project/oras:v1.2.2 pull --registry-config /dev/null "$ref"
+  fi
+}
+
+if ! pull; then
+  if [ "$optional" = true ] && [ -z "${SCI_APT_REF:-}" ]; then
+    rm -rf "$dest"
+    echo "Notice: no SCI APT archive at $ref; using upstream suite only" >&2
+    exit 0
+  fi
+  echo "Failed to pull SCI APT archive $ref" >&2
+  exit 1
+fi
+
+gpgv --keyring "$work/repo-sign.gpg" "$work/InRelease" >/dev/null
+chmod -R a+rX "$work"
+rm -rf "$dest"
+mv "$work" "$dest"

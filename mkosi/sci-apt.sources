@@ -1,0 +1,4 @@
+Types: deb
+URIs: file:///var/local/sci-apt
+Suites: ./
+Signed-By: /var/local/sci-apt/repo-sign.gpg

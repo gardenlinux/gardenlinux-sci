@@ -1,0 +1,158 @@
+name: apt-repo
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "SCI version or tag, for example 2150.17.3, 2150, or today"
+        required: true
+        default: today
+        type: string
+      publish:
+        description: "Push the APT archive to GHCR"
+        required: false
+        default: true
+        type: boolean
+  workflow_call:
+    inputs:
+      version:
+        description: "SCI version or tag, for example 2150.17.3 or today"
+        required: true
+        type: string
+      target:
+        description: "Signing target for build_requirements (dev, nightly, release)"
+        required: false
+        default: dev
+        type: string
+      publish:
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apt-repo-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  certs:
+    name: Provide signing certificates
+    permissions:
+      contents: read
+      actions: write
+    uses: gardenlinux/gardenlinux/.github/workflows/build_requirements.yml@ed75af27781084f5e6742bab59b89861150098d8
+    with:
+      version: today
+      target: ${{ inputs.target || 'dev' }}
+      prefix: apt-
+
+  build:
+    name: Build and publish backport APT archive
+    needs: [certs]
+    runs-on: ubuntu-24.04
+    environment: ${{ needs.certs.outputs.signing_env }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download certs artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apt-certs
+          path: .build/certs
+
+      - name: Install ORAS
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2
+        with:
+          version: 1.2.2
+
+      - name: Build, sign, and publish APT archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          SIGNING_ENV: ${{ needs.certs.outputs.signing_env }}
+          PUBLISH: ${{ inputs.publish != false }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$SIGNING_ENV" ]]; then
+            echo "KMS GPG signing for $SIGNING_ENV is not wired yet" >&2
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9A-Za-z_][0-9A-Za-z_.-]{0,127}$ ]]; then
+            echo "Invalid version tag: $VERSION" >&2
+            exit 1
+          fi
+
+          if [[ ! -f package-releases ]]; then
+            echo "No package-releases file; nothing to publish"
+            exit 0
+          fi
+
+          mapfile -t specs < <(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' package-releases)
+          if (( ${#specs[@]} == 0 )); then
+            echo "No packages listed in package-releases; nothing to publish"
+            exit 0
+          fi
+
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          repo_dir="$work/apt"
+          mkdir -p "$repo_dir"
+
+          for entry in "${specs[@]}"; do
+            read -r repo tag extra <<<"$entry"
+            if [[ -z "$repo" || -z "$tag" || -n "$extra" ]]; then
+              echo "Invalid package-releases entry: $entry" >&2
+              exit 1
+            fi
+            archive="$work/${repo##*/}.tar.xz"
+            gh release download "$tag" --repo "$repo" --pattern build.tar.xz.0000 --output "$archive" --clobber
+            tar -xJf "$archive" -C "$repo_dir" --wildcards --exclude='*-dbgsym_*' '*.deb'
+          done
+          find "$repo_dir" -type f -name '*.deb' ! -name '*_amd64.deb' ! -name '*_all.deb' -delete
+
+          cd "$repo_dir"
+          apt-ftparchive packages . > Packages
+          gzip -9 -k -f Packages
+          apt-ftparchive \
+            -o APT::FTPArchive::Release::Origin="GardenLinux-SCI" \
+            -o APT::FTPArchive::Release::Label="sci-backports" \
+            -o APT::FTPArchive::Release::Suite="$VERSION" \
+            -o APT::FTPArchive::Release::Architectures="amd64 all" \
+            release . > Release
+
+          mkdir -m 700 "$work/gnupg"
+          export GNUPGHOME="$work/gnupg"
+          gpg --batch --import "$GITHUB_WORKSPACE/.build/certs/repo-sign.key"
+          gpg --batch --yes --digest-algo SHA256 --clearsign --output InRelease Release
+          rm -f Release Packages
+
+          gpg --batch --dearmor --output repo-sign.gpg < "$GITHUB_WORKSPACE/.build/certs/repo-sign.pub"
+          gpgv --keyring "$repo_dir/repo-sign.gpg" "$repo_dir/InRelease"
+
+          if [[ "$PUBLISH" != "true" ]]; then
+            exit 0
+          fi
+
+          ref="ghcr.io/${GITHUB_REPOSITORY,,}/apt:$VERSION"
+          printf '%s\n' "$GH_TOKEN" |
+            oras login -u "$GITHUB_REPOSITORY_OWNER" --password-stdin ghcr.io
+
+          mapfile -t files < <(find . -maxdepth 1 -type f -printf '%f:application/octet-stream\n' | LC_ALL=C sort)
+          oras push \
+            --annotation "org.opencontainers.image.version=$VERSION" \
+            --annotation "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --annotation "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            "$ref" \
+            "${files[@]}"
+
+          digest=$(oras resolve "$ref")
+          echo "Published $ref@$digest" >> "$GITHUB_STEP_SUMMARY"

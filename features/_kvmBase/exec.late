@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+
+set -eufo pipefail
+
+rm -f /etc/apt/sources.list.d/sci-apt.sources /etc/apt/keyrings/sci-apt.gpg
