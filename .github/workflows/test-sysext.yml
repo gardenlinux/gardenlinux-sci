@@ -20,6 +20,11 @@ on:
         description: "Run ID in this repository that produced sysext_artifact (default: this run)"
         type: string
         required: false
+      use_main:
+        description: "Checkout test actions from main instead of the triggering ref"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -35,6 +40,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.use_main && 'main' || '' }}
           persist-credentials: false
       - name: Prepare the test environment
         uses: ./.github/actions/test/integration/prepare
