@@ -1,0 +1,239 @@
+name: sysext-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "SCI release version, for example 2150.15.0"
+        required: true
+        type: string
+      apt_ref:
+        description: "Optional OCI reference for the backport APT archive (empty: apt:<version>)"
+        required: false
+        default: ""
+        type: string
+      publish:
+        description: "Push the artifact to GHCR"
+        required: false
+        default: true
+        type: boolean
+      replace:
+        description: "Replace an existing artifact tag"
+        required: false
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      target:
+        description: "Signing target for build_requirements (dev, nightly, release)"
+        required: false
+        default: dev
+        type: string
+      apt_ref:
+        description: "Optional OCI reference for the backport APT archive"
+        required: false
+        default: ""
+        type: string
+      certs_artifact:
+        description: "Existing certs artifact in this run (empty: generate via build_requirements)"
+        required: false
+        default: ""
+        type: string
+      signing_env:
+        description: "GitHub signing environment when certs_artifact is passed by the caller"
+        required: false
+        default: ""
+        type: string
+      publish:
+        required: false
+        default: true
+        type: boolean
+      replace:
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sysext-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Validate version and target tag
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      base_version: ${{ steps.check.outputs.base_version }}
+    steps:
+      - name: Install ORAS
+        if: ${{ inputs.publish != false && !inputs.replace }}
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2
+        with:
+          version: 1.2.2
+
+      - name: Check version and existing GHCR tag
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish != false }}
+          REPLACE: ${{ inputs.replace || false }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release version: $VERSION" >&2
+            exit 1
+          fi
+          echo "base_version=${VERSION%%-*}" >> "$GITHUB_OUTPUT"
+
+          if [[ "$PUBLISH" == "true" && "$REPLACE" != "true" ]]; then
+            ref="ghcr.io/${GITHUB_REPOSITORY,,}/sysext:$VERSION"
+            printf '%s\n' "$GH_TOKEN" |
+              oras login -u "$GITHUB_REPOSITORY_OWNER" --password-stdin ghcr.io
+            if oras manifest fetch --descriptor "$ref" >/dev/null 2>&1; then
+              echo "$ref already exists; set replace=true to overwrite" >&2
+              exit 1
+            fi
+          fi
+
+  certs:
+    name: Provide certificates
+    needs: [preflight]
+    if: ${{ inputs.certs_artifact == '' }}
+    permissions:
+      contents: read
+      actions: write
+    uses: gardenlinux/gardenlinux/.github/workflows/build_requirements.yml@ed75af27781084f5e6742bab59b89861150098d8
+    with:
+      version: ${{ needs.preflight.outputs.base_version }}
+      target: ${{ inputs.target || 'dev' }}
+      prefix: sysext-
+
+  build:
+    name: Build sysext release
+    needs: [preflight, certs]
+    if: ${{ !failure() && !cancelled() }}
+    uses: $/.github/workflows/build-sysext.yml
+    with:
+      version: ${{ inputs.version }}
+      use_main: true
+      apt_ref: ${{ inputs.apt_ref }}
+      certs_artifact: ${{ inputs.certs_artifact || 'sysext-certs' }}
+      signing_env: ${{ inputs.signing_env || needs.certs.outputs.signing_env || '' }}
+    # To set target to "release" or "nightly", configure KMS secrets and
+    # enable id-token: write in build-sysext.yml (see github.mjs):
+    # secrets:
+    #   aws_region: ${{ secrets.AWS_REGION }}
+    #   aws_kms_role: ${{ secrets.KMS_SIGNING_IAM_ROLE }}
+    #   aws_oidc_session: ${{ secrets.AWS_OIDC_SESSION }}
+    #   secureboot_db_kms_arn: ${{ secrets.SECUREBOOT_DB_KMS_ARN }}
+
+  test:
+    name: Test sysext release
+    needs: [build]
+    permissions:
+      contents: read
+      actions: read
+    uses: $/.github/workflows/test-sysext.yml
+    with:
+      sysext_artifact: sysext-raws
+      use_main: true
+
+  publish:
+    name: Publish sysext release
+    needs: [build, test]
+    if: ${{ inputs.publish != false }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Install ORAS
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2
+        with:
+          version: 1.2.2
+
+      - name: Download sysext artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sysext-raws
+          path: payload
+
+      - name: Publish to GHCR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DEFINITIONS_SHA: ${{ needs.build.outputs.definitions_sha }}
+          REPLACE: ${{ inputs.replace || false }}
+        run: |
+          set -euo pipefail
+          cd payload
+
+          read -r base_version base_sha base_url < base-image.pin
+          if [[ -z "$base_version" || ! "$base_sha" =~ ^[0-9a-f]{64}$ || -z "$base_url" ]]; then
+            echo "unexpected base-image.pin" >&2
+            exit 1
+          fi
+          test -s mkosi.crt
+
+          shopt -s nullglob
+          raws=(sci-*_"$VERSION".raw)
+          all_raws=(sci-*.raw)
+          all_hashes=(sci-*.roothash)
+          if (( ${#raws[@]} == 0 || ${#raws[@]} != ${#all_raws[@]} || ${#raws[@]} != ${#all_hashes[@]} )); then
+            echo "raw/roothash mismatch in sysext-raws" >&2
+            exit 1
+          fi
+          for raw in "${raws[@]}"; do
+            if [[ ! -f "${raw%.raw}.roothash" ]]; then
+              echo "missing roothash for $raw" >&2
+              exit 1
+            fi
+          done
+
+          rm -f SHA256SUMS
+          mapfile -t sum_files < <(find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
+          sha256sum -- "${sum_files[@]}" > SHA256SUMS
+
+          registry="ghcr.io/${GITHUB_REPOSITORY,,}/sysext"
+          ref="$registry:$VERSION"
+
+          printf '%s\n' "$GH_TOKEN" |
+            oras login -u "$GITHUB_REPOSITORY_OWNER" --password-stdin ghcr.io
+
+          if oras manifest fetch --descriptor "$ref" >/dev/null 2>&1 &&
+             [[ "$REPLACE" != "true" ]]; then
+            echo "$ref already exists; set replace=true to overwrite" >&2
+            exit 1
+          fi
+
+          files=()
+          for file in "${sum_files[@]}" SHA256SUMS; do
+            files+=("$file:application/octet-stream")
+          done
+
+          oras push \
+            --annotation "org.opencontainers.image.version=$VERSION" \
+            --annotation "org.opencontainers.image.revision=$DEFINITIONS_SHA" \
+            --annotation "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --annotation "io.gardenlinux.sci.base.version=$base_version" \
+            "$ref" \
+            "${files[@]}"
+
+          digest=$(oras resolve "$ref")
+          {
+            echo "### Sysext $VERSION"
+            echo
+            echo "Base: $base_version"
+            echo "Artifact: $ref@$digest"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 # ConfigureScript: derive each layer's Seed, Packages, and ExtraTrees from
 # features/*/{pkg.include,file.include/usr}. stdin/stdout carry the per-image
-# mkosi config as JSON. Feature paths resolve inside the selected build source,
-# so a ref build derives from that ref's features; a plain build derives from
-# the checkout.
+# mkosi config as JSON.
 import hashlib
 import json
 import os

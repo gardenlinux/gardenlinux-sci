@@ -1,0 +1,190 @@
+name: build sysext
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Optional SCI release version to build"
+        required: false
+        type: string
+      use_main:
+        description: "Checkout build definitions from main instead of the triggering ref"
+        required: false
+        default: false
+        type: boolean
+      apt_ref:
+        description: "Optional OCI reference for the backport APT archive"
+        required: false
+        type: string
+      certs_artifact:
+        description: "Optional certs artifact name from build_requirements"
+        required: false
+        type: string
+      signing_env:
+        description: "Optional GitHub signing environment from build_requirements"
+        required: false
+        default: ""
+        type: string
+    secrets:
+      aws_region:
+        required: false
+      aws_kms_role:
+        required: false
+      aws_oidc_session:
+        required: false
+      secureboot_db_kms_arn:
+        required: false
+    outputs:
+      definitions_sha:
+        description: "Commit SHA of the build definitions used"
+        value: ${{ jobs.build.outputs.definitions_sha }}
+
+permissions:
+  contents: read
+  # id-token: write # Enable alongside KMS secrets in callers.
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.signing_env }}
+    outputs:
+      definitions_sha: ${{ steps.build.outputs.definitions_sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.use_main && 'main' || '' }}
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install ORAS
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2
+        with:
+          version: 1.2.2
+
+      - name: Fetch backport APT archive
+        shell: bash
+        env:
+          SCI_APT_REPO: ghcr.io/${{ github.repository }}/apt
+          SCI_APT_REF: ${{ inputs.apt_ref }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_VERSION:-$(sed -n 's/^Release=//p' mkosi/mkosi.conf | head -n1)}"
+          ./bin/fetch-sci-apt --optional "$version" mkosi/base-image/apt
+
+      - name: Load certs artifact
+        if: ${{ inputs.certs_artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.certs_artifact }}
+          path: .build/certs
+
+      - name: Configure AWS credentials for KMS signing
+        if: ${{ inputs.signing_env != '' }}
+        uses: aws-actions/configure-aws-credentials@8df5847569e6427dd6c4fb1cf565c83acfa8afa7 # v4
+        with:
+          role-to-assume: ${{ secrets.aws_kms_role }}
+          role-session-name: ${{ secrets.aws_oidc_session }}
+          aws-region: ${{ secrets.aws_region }}
+          role-duration-seconds: 14400
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # The cache scan follows the absolute symlinks in the feature tree and
+          # fails on the ones the runner cannot read.
+          enable-cache: false
+
+      # mkosi builds through unprivileged user namespaces, which the runner's
+      # AppArmor profile blocks by default.
+      - name: Build sysext images
+        id: build
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          CERTS_ARTIFACT: ${{ inputs.certs_artifact }}
+          SIGNING_ENV: ${{ inputs.signing_env }}
+          SECUREBOOT_DB_KMS_ARN: ${{ secrets.secureboot_db_kms_arn }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          MKOSI="mkosi @ git+https://github.com/systemd/mkosi.git@v27.1"
+
+          p11_pid=""
+          cleanup() {
+            if [[ -n "$p11_pid" ]]; then
+              kill "$p11_pid" 2>/dev/null || true
+            fi
+          }
+          trap cleanup EXIT
+
+          args=()
+          if [[ -n "$SIGNING_ENV" ]]; then
+            test -s .build/certs/secureboot.db.crt
+            : "${SECUREBOOT_DB_KMS_ARN:?missing secureboot_db_kms_arn secret}"
+            install -D -m 644 .build/certs/secureboot.db.crt mkosi/mkosi.crt
+            # mkosi runs systemd-repart with --unshare-net and --bind /run /run;
+            # p11-kit server proxies KMS calls over a host /run Unix socket.
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends p11-kit
+            pkcs11_so="/usr/lib/$(uname -m)-linux-gnu/pkcs11/aws_kms_pkcs11.so"
+            sudo install -d "$(dirname "$pkcs11_so")"
+            sudo curl -sSLf \
+              "https://github.com/gardenlinux/aws-kms-pkcs11/releases/download/latest/aws_kms_pkcs11-$(dpkg --print-architecture).so" \
+              -o "$pkcs11_so"
+            if [[ "${XDG_RUNTIME_DIR:-}" != /run/* ]]; then
+              sudo install -d -o "$(id -u)" -g "$(id -g)" -m 700 /run/p11-kit
+              export XDG_RUNTIME_DIR=/run/p11-kit
+            fi
+            kms_token=$(basename "$SECUREBOOT_DB_KMS_ARN" | cut -c -32)
+            eval "$(p11-kit server --provider "$pkcs11_so" "pkcs11:token=$kms_token")"
+            p11_pid="$P11_KIT_SERVER_PID"
+            args+=(
+              --verity-certificate "$PWD/mkosi/mkosi.crt"
+              --verity-key-source provider:pkcs11
+              --verity-key "pkcs11:token=$kms_token"
+              --environment "P11_KIT_SERVER_ADDRESS=$P11_KIT_SERVER_ADDRESS"
+            )
+          elif [[ -n "$CERTS_ARTIFACT" ]]; then
+            test -s .build/certs/secureboot.db.key
+            test -s .build/certs/secureboot.db.crt
+            install -D -m 600 .build/certs/secureboot.db.key mkosi/mkosi.key
+            install -D -m 644 .build/certs/secureboot.db.crt mkosi/mkosi.crt
+          elif [[ ! -s mkosi/mkosi.key ]]; then
+            uv tool run --from "$MKOSI" mkosi --directory mkosi genkey
+          fi
+
+          if [[ -n "$RELEASE_VERSION" ]]; then
+            if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "Invalid release version: $RELEASE_VERSION" >&2
+              exit 1
+            fi
+            # GEP-33: the epoch ignores a pre-release suffix.
+            epoch=$(bash bin/garden-version --epoch "${RELEASE_VERSION%%-*}")
+            args+=(
+              --release "$RELEASE_VERSION"
+              --source-date-epoch "$epoch"
+            )
+          fi
+          uv tool run --from "$MKOSI" mkosi --directory mkosi "${args[@]}" build
+          echo "definitions_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Stage the sysext artifact flat
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage=.build/sysext-artifact
+          install -d "$stage"
+          cp .build/mkosi/output/*.{raw,roothash} \
+            mkosi/mkosi.crt mkosi/base-image/base-image.pin "$stage"/
+
+      - name: Upload sysext artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sysext-raws
+          # A glob under one directory makes that directory the least common
+          # ancestor, so the artifact is flat; the sci-40 tar is not staged.
+          path: .build/sysext-artifact/*
+          retention-days: 7
+          if-no-files-found: error
