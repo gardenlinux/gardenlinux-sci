@@ -1,6 +1,5 @@
 dmidecode
 dnsmasq-base
-edk2-cloud-hypervisor-gl
 libgoogle-perftools4
 libtcmalloc-minimal4
 libvirt-clients

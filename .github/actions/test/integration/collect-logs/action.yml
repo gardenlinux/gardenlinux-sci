@@ -1,5 +1,9 @@
 name: collect-logs
 description: Store debugging information for offline analysis
+inputs:
+  artifact_suffix:
+    description: "Suffix appended to uploaded artifact names"
+    required: true
 runs:
   using: "composite"
   steps:
@@ -12,12 +16,12 @@ runs:
     - name: Upload debug logs
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: debug-logs
+        name: debug-logs-${{ inputs.artifact_suffix }}
         path: "*.log"
 
     - name: Upload coredumps (if any exist)
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: ${{ hashFiles('coredumps-*/**') != '' }}
       with:
-        name: coredumps
+        name: coredumps-${{ inputs.artifact_suffix }}
         path: coredumps-*/

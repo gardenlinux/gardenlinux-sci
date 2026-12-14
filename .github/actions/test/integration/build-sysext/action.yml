@@ -8,6 +8,9 @@ inputs:
     description: "Run ID in this repository that produced sysext_artifact (default: this run)"
     required: false
     default: ""
+  virt_extension:
+    description: "Driver extension to stage with the shared layers"
+    required: true
 runs:
   using: "composite"
   steps:
@@ -22,5 +25,6 @@ runs:
       shell: bash
       env:
         RAWS_DIR: .build/ci-sysext-hv/raws
+        VIRT_EXTENSION: ${{ inputs.virt_extension }}
         ACTION_PATH: ${{ github.action_path }}
       run: '"$ACTION_PATH/prepare"'

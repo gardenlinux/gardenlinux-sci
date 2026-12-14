@@ -1,17 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-pin="$RAWS_DIR/base-image.pin"
-if [ -f "$pin" ]; then
-  # "<suite> <sha256> <url>": mkosi.sync consumes it verbatim
-  # instead of resolving via the release API, so this run fetches
-  # the exact base the raws were built against.
-  mkdir -p "${GITHUB_WORKSPACE}/mkosi/base-image"
-  cp "$pin" "${GITHUB_WORKSPACE}/mkosi/base-image/base-image.pin"
-  echo "using the base pin shipped with the artifact: $pin"
-else
-  echo "notice: the artifact ships no base-image.pin; mkosi.sync will resolve via the release API" >&2
-fi
+# "<suite> <sha256> <url>": mkosi.sync consumes it verbatim, so this run
+# fetches the exact base the raws were built against.
+install -D -m 644 "$RAWS_DIR/base-image.pin" "${GITHUB_WORKSPACE}/mkosi/base-image/base-image.pin"
 
 SRCDIR="${GITHUB_WORKSPACE}/mkosi" bash "${GITHUB_WORKSPACE}/mkosi/mkosi.sync"
 # The workspace sits under the runner home, which the libvirt qemu
@@ -27,9 +19,12 @@ raws=("$RAWS_DIR"/sci-*.raw)
 mkdir -p /opt/hv/disks /opt/hv/extensions
 for raw in "${raws[@]}"; do
   base=${raw##*/}
+  [[ $base == sci-5*-virt-* ]] && continue
   mkdir -p "/opt/hv/extensions/${base%%_*}.raw.v"
   cp "$raw" "/opt/hv/extensions/${base%%_*}.raw.v/"
 done
+mkdir -p "/opt/hv/extensions/$VIRT_EXTENSION.raw.v"
+cp "$RAWS_DIR/$VIRT_EXTENSION"_*.raw "/opt/hv/extensions/$VIRT_EXTENSION.raw.v/"
 cp "$RAWS_DIR/mkosi.crt" /opt/hv/extensions/verity.crt
 
 network="${HV_NETWORK:-default}"
