@@ -56,3 +56,5 @@ jobs:
       - name: Collect Debug Logs
         if: always()
         uses: ./.github/actions/test/integration/collect-logs
+        with:
+          artifact_suffix: os
