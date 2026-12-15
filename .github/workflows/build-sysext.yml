@@ -30,7 +30,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          MKOSI="mkosi @ git+https://github.com/systemd/mkosi.git@v27.1"
+          MKOSI="mkosi @ git+https://github.com/systemd/mkosi.git@00c7f0bc86884ccccefc4f9b417a927c7853f8ec"
           test -s mkosi/mkosi.key || uv tool run --from "$MKOSI" mkosi --directory mkosi genkey
           uv tool run --from "$MKOSI" mkosi --directory mkosi build
 
