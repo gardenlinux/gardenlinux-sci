@@ -63,9 +63,23 @@ jobs:
     with:
       version: ${{ github.ref_name }}
 
+  sysext:
+    name: Build, test, and publish sysext release
+    needs: [build_publish_test]
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      packages: write
+    # Release branches carry only this call; the sysext pipeline lives on main.
+    uses: gardenlinux/gardenlinux-sci/.github/workflows/sysext-release.yml@main # zizmor: ignore[unpinned-uses] First-party pipeline; versioned separately from release tags.
+    with:
+      version: ${{ github.ref_name }}
+      certs_artifact: certs
+
   create_draft:
     name: Create draft release
-    needs: [build_publish_test]
+    needs: [build_publish_test, sysext]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

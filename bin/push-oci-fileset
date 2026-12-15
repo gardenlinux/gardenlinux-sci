@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Push a flat file set to GHCR and sign it.
-# Usage: bin/push-oci-fileset <dir> <ref>
+# Usage: bin/push-oci-fileset <dir> <ref> [oras-push-args...]
 set -euo pipefail
 
 dir=$1
 ref=$2
+shift 2
 
 printf '%s\n' "$GH_TOKEN" | oras login -u "$GITHUB_REPOSITORY_OWNER" --password-stdin ghcr.io
 cd "$dir"
@@ -12,5 +13,5 @@ export LC_ALL=C
 files=(*)
 published=$(oras push --format json \
   --annotation "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
-  "$ref" "${files[@]/%/:application/octet-stream}" | jq -er .reference)
+  "$@" "$ref" "${files[@]/%/:application/octet-stream}" | jq -er .reference)
 cosign sign --yes "$published"
