@@ -1,0 +1,31 @@
+name: setup-kms-pkcs11
+description: Configure AWS OIDC credentials and install the AWS KMS PKCS#11 module and p11-kit
+
+inputs:
+  aws_region:
+    required: true
+  aws_kms_role:
+    required: true
+  aws_oidc_session:
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@8df5847569e6427dd6c4fb1cf565c83acfa8afa7 # v4
+      with:
+        role-to-assume: ${{ inputs.aws_kms_role }}
+        role-session-name: ${{ inputs.aws_oidc_session }}
+        aws-region: ${{ inputs.aws_region }}
+        role-duration-seconds: 14400
+
+    - name: Install aws-kms-pkcs11 module and p11-kit
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends p11-kit
+        sudo install -d /usr/lib/x86_64-linux-gnu/pkcs11
+        sudo curl -sSLf \
+          https://github.com/gardenlinux/aws-kms-pkcs11/releases/download/latest/aws_kms_pkcs11-amd64.so \
+          -o /usr/lib/x86_64-linux-gnu/pkcs11/aws_kms_pkcs11.so
