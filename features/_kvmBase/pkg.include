@@ -1,8 +1,6 @@
 dmidecode
 dnsmasq-base
-# libvirt-daemon-system pulls QEMU into the shared libvirt sysext.
-# Select FUSE explicitly so mkosi retains it despite open-vm-tools already
-# pulling it into the OpenStack base; baremetal-controlplane lacks it.
+# QEMU in the shared libvirt sysext requires the FUSE runtime.
 # Move this package to _kvmQemu when the QEMU driver leaves _kvmBase.
 libfuse3-4
 libgoogle-perftools4
