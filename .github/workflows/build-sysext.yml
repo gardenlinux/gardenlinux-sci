@@ -26,16 +26,24 @@ jobs:
           # fails on the ones the runner cannot read.
           enable-cache: false
 
+      - name: Install mkosi
+        run: |
+          uv tool install "mkosi @ git+https://github.com/systemd/mkosi.git@v27.1"
+          uv tool dir --bin >> "$GITHUB_PATH"
+
       # mkosi builds through unprivileged user namespaces, which the runner's
       # AppArmor profile blocks by default.
+      - name: Enable mkosi user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Generate a local signing key
+        run: |
+          test -s mkosi/mkosi.key || mkosi --directory mkosi genkey
+
       - name: Build sysext images
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          MKOSI="mkosi @ git+https://github.com/systemd/mkosi.git@v27.1"
-          test -s mkosi/mkosi.key || uv tool run --from "$MKOSI" mkosi --directory mkosi genkey
-          uv tool run --from "$MKOSI" mkosi --directory mkosi build
+        run: ./bin/build-sysext
 
       - name: Stage the sysext artifact flat
         shell: bash

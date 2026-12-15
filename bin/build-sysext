@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Build the signed sysext images from the selected sources.
+set -euo pipefail
+
+mkosi --directory mkosi build
