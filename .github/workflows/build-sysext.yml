@@ -10,14 +10,24 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout repository
+      # Use the selected pipeline with the sources of the calling commit.
+      - name: Checkout the pipeline definitions
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Checkout the calling commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: sci
           persist-credentials: false
           submodules: recursive
 
       - name: Fetch backport APT archive
-        run: ./bin/fetch-sci-apt mkosi/mkosi.packages
+        working-directory: sci
+        run: ../bin/fetch-sci-apt ../mkosi/mkosi.packages
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
