@@ -2,10 +2,10 @@ name: workflow-lint
 
 on:
   pull_request:
-    paths: [".github/**"]
+    paths: [".github/**", "bin/**", "**/exec.*", "mkosi/mkosi.*"]
   push:
     branches: [main, "rel-*"]
-    paths: [".github/**"]
+    paths: [".github/**", "bin/**", "**/exec.*", "mkosi/mkosi.*"]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +27,28 @@ jobs:
           # Ignore only its format diagnostic for these two workflow calls.
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 \
             -ignore '^reusable workflow call "\$/\.github/workflows/(nightly\.yaml|cpe\.yml)" at "uses" is not following the format '
+      - name: Check feature hooks and standalone shell scripts
+        shell: bash
+        run: |
+          hooks=()
+          scripts=()
+          shell_shebang='^#!.*(/|[[:space:]])(bash|sh|dash|ksh)([[:space:]]|$)'
+          while IFS= read -r -d '' file; do
+            # Linked files belong to the upstream repository.
+            [[ -f "$file" && ! -L "$file" ]] || continue
+            if [[ "${file##*/}" == exec.* ]]; then
+              hooks+=("$file")
+            elif [[ "$(head -n 1 "$file")" =~ $shell_shebang ]]; then
+              scripts+=("$file")
+            fi
+          done < <(git ls-files -z -- ':(glob)**/exec.*' 'bin/*' '.github/scripts/*' 'mkosi/mkosi.*')
+          # The feature builder runs hooks with bash, including shebang-less ones.
+          if ((${#hooks[@]})); then
+            shellcheck --shell=bash "${hooks[@]}"
+          fi
+          if ((${#scripts[@]})); then
+            shellcheck "${scripts[@]}"
+          fi
       - name: Test release note generation
         run: python3 -B -m unittest discover -s .github/scripts/tests -v
       - name: Check workflow security
