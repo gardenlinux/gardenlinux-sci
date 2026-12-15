@@ -11,6 +11,22 @@
     "/^rel-\\d+-dev$/"
   ],
   "useBaseBranchConfig": "merge",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Update SCI backport packages in package-releases",
+      "managerFilePatterns": [
+        "/^package-releases$/"
+      ],
+      "matchStrings": [
+        "(?<indentation>(?:^|\\n)[ \\t]*)(?<depName>gardenlinux/package-\\S+)[ \\t]+(?<currentValue>\\S+)\\+(?<depType>bp\\d+)"
+      ],
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^(?<version>.+)\\+{{{depType}}}$",
+      "versioningTemplate": "loose",
+      "autoReplaceStringTemplate": "{{{indentation}}}{{{depName}}} {{{newValue}}}+{{{depType}}}"
+    }
+  ],
   "github-actions": {
     "managerFilePatterns": [
       "/(^|/)\\.github/actions/test/integration/(?:.*/)?action\\.ya?ml$/"
