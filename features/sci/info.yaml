@@ -3,5 +3,7 @@ type: element
 features:
   include:
     - _kvmCh
+    - _sciNetwork
+    - _sciStorage
     - scibase
     - server

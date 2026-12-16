@@ -107,6 +107,8 @@ if [ "$resolve_cname" = 1 ]; then
 	exit 0
 fi
 
+CONTAINER_ENGINE="$container_engine" ./bin/fetch-sci-apt "$target_dir/apt"
+
 make_opts=(
 	REPO="$repo"
 	COMMIT="$commit"
