@@ -82,6 +82,10 @@ jobs:
     needs: [apt_repo]
     # Fork PRs skip apt_repo and use the archive published for their package-releases.
     if: ${{ !cancelled() && needs.apt_repo.result != 'failure' && (github.event_name != 'pull_request' || github.event.action != 'closed') }}
+    # A called workflow cannot raise the caller's permissions; KMS signing needs the OIDC token.
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/build-sysext.yml
 
   meta:

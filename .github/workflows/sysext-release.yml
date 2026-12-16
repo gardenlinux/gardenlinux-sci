@@ -11,6 +11,19 @@ on:
         description: "Certificates artifact of the calling run"
         type: string
         required: true
+      signing_env:
+        description: "Environment with the KMS signing credentials (empty: sign with the certs artifact key)"
+        type: string
+        default: ""
+    secrets:
+      aws_region:
+        required: false
+      aws_kms_role:
+        required: false
+      aws_oidc_session:
+        required: false
+      secureboot_db_kms_arn:
+        required: false
 
 permissions:
   contents: read
@@ -24,9 +37,16 @@ jobs:
     name: Build sysext release
     permissions:
       contents: read
+      id-token: write
     uses: $/.github/workflows/build-sysext.yml
     with:
       certs_artifact: ${{ inputs.certs_artifact }}
+      signing_env: ${{ inputs.signing_env }}
+    secrets:
+      aws_region: ${{ secrets.aws_region }}
+      aws_kms_role: ${{ secrets.aws_kms_role }}
+      aws_oidc_session: ${{ secrets.aws_oidc_session }}
+      secureboot_db_kms_arn: ${{ secrets.secureboot_db_kms_arn }}
 
   test:
     name: Test sysext release
