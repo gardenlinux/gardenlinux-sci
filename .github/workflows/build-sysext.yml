@@ -16,6 +16,9 @@ jobs:
           persist-credentials: false
           submodules: recursive
 
+      - name: Fetch backport APT archive
+        run: ./bin/fetch-sci-apt mkosi/mkosi.packages
+
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -30,9 +33,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # v27.1 omits base-supplied packages from overlays. This revision
-          # retains explicitly selected packages, including libfuse3-4.
-          MKOSI="mkosi @ git+https://github.com/systemd/mkosi.git@00c7f0bc86884ccccefc4f9b417a927c7853f8ec"
+          MKOSI="mkosi @ git+https://github.com/systemd/mkosi.git@v27.1"
           test -s mkosi/mkosi.key || uv tool run --from "$MKOSI" mkosi --directory mkosi genkey
           uv tool run --from "$MKOSI" mkosi --directory mkosi build
 

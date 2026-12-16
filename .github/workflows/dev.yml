@@ -44,8 +44,19 @@ jobs:
             echo "VERSION=$(cat VERSION)" >> "$GITHUB_OUTPUT"
           fi
 
-  build:
+  apt_repo:
+    name: Publish backport APT archive
     needs: [set_version]
+    # Fork PRs get neither packages: write nor an OIDC token.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/apt-repo.yml
+
+  build:
+    needs: [set_version, apt_repo]
     # Do not run the privileged upstream build against fork PR code.
     if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository) }}
     # Required by the pinned upstream workflow, including for target: dev.
@@ -68,7 +79,9 @@ jobs:
 
   build_sysext:
     name: Build sysext images
-    if: ${{ github.event_name != 'pull_request' || github.event.action != 'closed' }}
+    needs: [apt_repo]
+    # Fork PRs skip apt_repo and use the archive published for their package-releases.
+    if: ${{ !cancelled() && needs.apt_repo.result != 'failure' && (github.event_name != 'pull_request' || github.event.action != 'closed') }}
     uses: ./.github/workflows/build-sysext.yml
 
   meta:

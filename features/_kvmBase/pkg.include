@@ -1,9 +1,12 @@
 dmidecode
 dnsmasq-base
-# QEMU in the shared libvirt sysext requires the FUSE runtime.
-# Move this package to _kvmQemu when the QEMU driver leaves _kvmBase.
-libfuse3-4
+gettext-base
 libgoogle-perftools4
+libiscsi7
+# Required by dnsmasq at runtime.
+libnftables1
+libpciaccess0
+libssh-4
 libtcmalloc-minimal4
 libvirt-clients
 libvirt-common
@@ -23,9 +26,10 @@ libvirt-daemon-driver-storage-logical
 libvirt-daemon-driver-storage-mpath
 libvirt-daemon-driver-storage-scsi
 libvirt-daemon-log
-libvirt-daemon-system
 libvirt0
 libxml2-utils
+mdevctl
 swtpm
+systemd-container
 wget
 xz-utils

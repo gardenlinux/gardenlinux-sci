@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Build the backport APT directory from package-releases and publish it.
+set -euo pipefail
+
+dir=.build/apt
+ref=ghcr.io/gardenlinux/gardenlinux-sci/apt:$(sha256sum < package-releases | cut -c1-64)
+
+mkdir -p "$dir"
+while read -r repo tag || [[ -n $repo ]]; do
+  curl -fsSL "https://github.com/$repo/releases/download/$tag/build.tar.xz.0000" |
+    tar -xJ -C "$dir" --wildcards --exclude='*-dbgsym_*' '*.deb'
+done < package-releases
+find "$dir" -name '*.deb' ! -name '*_amd64.deb' ! -name '*_all.deb' -delete
+(cd "$dir" && dpkg-scanpackages . > Packages)
+./bin/push-oci-fileset "$dir" "$ref"
