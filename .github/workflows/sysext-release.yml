@@ -1,0 +1,79 @@
+name: sysext-release
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "SCI release version, for example 2150.17.2"
+        type: string
+        required: true
+      certs_artifact:
+        description: "Certificates artifact of the calling run"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sysext-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build sysext release
+    permissions:
+      contents: read
+    uses: $/.github/workflows/build-sysext.yml
+    with:
+      certs_artifact: ${{ inputs.certs_artifact }}
+
+  test:
+    name: Test sysext release
+    needs: [build]
+    permissions:
+      contents: read
+      actions: read
+    uses: $/.github/workflows/test-sysext.yml
+    with:
+      sysext_artifact: sysext-raws
+
+  publish:
+    name: Publish sysext release
+    needs: [test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Checkout the pipeline definitions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+
+      - name: Install ORAS
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2
+        with:
+          version: 1.2.2
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v3.1.6'
+
+      - name: Download sysext artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sysext-raws
+          path: payload
+
+      - name: Publish and sign the sysext release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          read -r base_version _ < payload/base-image.pin
+          ./bin/push-oci-fileset payload "ghcr.io/gardenlinux/gardenlinux-sci/sysext:$VERSION" \
+            --annotation "io.gardenlinux.sci.base.version=$base_version"
