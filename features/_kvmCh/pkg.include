@@ -1,2 +1,3 @@
-# libvirt deps
-systemd-container
+cloud-hypervisor-gl
+edk2-cloud-hypervisor-gl
+libvirt-daemon-driver-ch-gl

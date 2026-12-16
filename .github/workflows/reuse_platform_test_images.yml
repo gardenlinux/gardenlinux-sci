@@ -1,0 +1,73 @@
+# SCI builds reuse upstream test tooling; SCI release versions are not upstream
+# Garden Linux base-image tags. Never infer a build from the caller's push event.
+name: Reuse platform-test images
+on:
+  workflow_call:
+    inputs:
+      platform_test_tag:
+        description: Published upstream platform-test image tag
+        type: string
+        default: latest
+permissions:
+  contents: read
+jobs:
+  reference:
+    name: Provide platform-test image reference
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.reference.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Prepare reference from GLRD
+        id: reference
+        env:
+          PLATFORM_TEST_TAG: ${{ inputs.platform_test_tag }}
+        shell: bash
+        run: |
+          if [[ "$PLATFORM_TEST_TAG" == "latest" ]]; then
+            glrd_data="$(./bin/glrd --type stable,patch,nightly,dev --output-format=json --latest)"
+          else
+            glrd_data="$(./bin/glrd --type stable,patch,nightly,dev --output-format=json --version "$PLATFORM_TEST_TAG")"
+          fi
+          version=$(jq -er 'first(.releases[] | select(.git != null)) | (.version.major | tostring) + "." + (.version.minor | tostring)' <<< "$glrd_data")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+  images:
+    name: Provide platform-test image
+    needs: reference
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      actions: write
+      packages: read
+    env:
+      GL_VERSION: ${{ needs.reference.outputs.version }}
+      PLATFORM_TEST_TAG: ${{ inputs.platform_test_tag }}
+      IMAGE_REGISTRY: ghcr.io/gardenlinux/gardenlinux
+      IMAGE_BASE: platform-test
+    steps:
+      - name: Login to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_USER: ${{ github.actor }}
+        shell: bash
+        run: printf '%s' "$GH_TOKEN" | podman login ghcr.io -u "$REGISTRY_USER" --password-stdin
+      - name: Pull published tofu test image and prepare metadata
+        shell: bash
+        run: |
+          image="${IMAGE_REGISTRY}/${IMAGE_BASE}-tofu:${PLATFORM_TEST_TAG}"
+          podman pull "$image"
+          printf '%s\n' "$GL_VERSION" > platform-test.oci-version.txt
+          printf '%s\n' "$image" > platform-test.oci-tag.txt
+      - name: Upload local OCI metadata
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: platform_test_container:tofu-${{ matrix.arch }}-${{ github.run_id }}
+          path: |
+            platform-test.oci-version.txt
+            platform-test.oci-tag.txt

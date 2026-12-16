@@ -3,49 +3,17 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Update libvirt package version for rel-1877-dev",
+      "description": "Update SCI backport packages in package-releases",
       "managerFilePatterns": [
-        "/features/_kvmCh/exec\\.config$/",
-        "/features/_kvmQemu/exec\\.config$/"
+        "/^package-releases$/"
       ],
       "matchStrings": [
-        "LIBVIRT_VERSION=\"(?<currentValue>.+)\\+bp1877\""
+        "(?<indentation>(?:^|\\n)[ \\t]*)(?<depName>gardenlinux/package-\\S+)[ \\t]+(?<currentValue>\\S+)\\+(?<depType>bp\\d+)"
       ],
-      "depNameTemplate": "gardenlinux/package-libvirt",
       "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^(?<version>.+)\\+bp1877$",
+      "extractVersionTemplate": "^(?<version>.+)\\+{{{depType}}}$",
       "versioningTemplate": "loose",
-      "autoReplaceStringTemplate": "LIBVIRT_VERSION=\"{{{newValue}}}+bp1877\""
-    },
-    {
-      "customType": "regex",
-      "description": "Update cloud-hypervisor-gl package version for rel-1877-dev",
-      "managerFilePatterns": [
-        "/features/_kvmCh/exec\\.config$/"
-      ],
-      "matchStrings": [
-        "CLOUD_HYPERVISOR_VERSION=\"(?<currentValue>.+)\\+bp1877\""
-      ],
-      "depNameTemplate": "gardenlinux/package-cloud-hypervisor-gl",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^(?<version>.+)\\+bp1877$",
-      "versioningTemplate": "loose",
-      "autoReplaceStringTemplate": "CLOUD_HYPERVISOR_VERSION=\"{{{newValue}}}+bp1877\""
-    },
-    {
-      "customType": "regex",
-      "description": "Update edk2-cloud-hypervisor-gl package version for rel-1877-dev",
-      "managerFilePatterns": [
-        "/features/_kvmBase/exec\\.config$/"
-      ],
-      "matchStrings": [
-        "EDK2_VERSION=\"(?<currentValue>.+)\\+bp1877\""
-      ],
-      "depNameTemplate": "gardenlinux/package-edk2-cloud-hypervisor-gl",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^(?<version>.+)\\+bp1877$",
-      "versioningTemplate": "loose",
-      "autoReplaceStringTemplate": "EDK2_VERSION=\"{{{newValue}}}+bp1877\""
+      "autoReplaceStringTemplate": "{{{indentation}}}{{{depName}}} {{{newValue}}}+{{{depType}}}"
     }
   ]
 }
