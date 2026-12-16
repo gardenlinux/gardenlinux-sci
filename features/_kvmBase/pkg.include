@@ -2,9 +2,7 @@ dmidecode
 dnsmasq-base
 libgoogle-perftools4
 libtcmalloc-minimal4
-libxml2-utils
 swtpm
-wget
 xz-utils
 # dependencies of libvirt
 gettext-base
