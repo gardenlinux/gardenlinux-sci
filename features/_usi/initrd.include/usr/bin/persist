@@ -205,6 +205,30 @@ if [ "$ENABLE_HUGEPAGE_SETUP" = "true" ]; then
   create_addon_from_stub "hugepages" "hugepagesz=2MB hugepages=$hugepages"
 fi
 
+# Keep the BMC serial console available after switching to the persisted UKI.
+# systemd-getty-generator starts a serial-getty for the kernel console.
+serial_console_cmdline=""
+read -r -a boot_cmdline < /proc/cmdline
+for param in "${boot_cmdline[@]}"; do
+  if [[ $param =~ ^console=ttyS[0-9]+(,.*)?$ ]]; then
+    serial_console_cmdline+=" $param"
+  fi
+done
+
+# Firmware may select the console without an explicit console= parameter.
+if [[ -z $serial_console_cmdline && -r /sys/class/tty/console/active ]]; then
+  read -r -a active_consoles < /sys/class/tty/console/active
+  for tty in "${active_consoles[@]}"; do
+    if [[ $tty =~ ^ttyS[0-9]+$ ]]; then
+      serial_console_cmdline+=" console=$tty,115200n8"
+    fi
+  done
+fi
+
+serial_console_cmdline=${serial_console_cmdline:-" console=ttyS0,115200n8"}
+# Put the serial console last so /dev/console also points to the BMC console.
+create_addon_from_stub "serial-console" "console=tty0$serial_console_cmdline"
+
 # debug container
 DBG_CONTAINER_IMPORT="/sysroot/opt/dbgimage"
 DBG_CONTAINER_IMAGE_DUMP="debug.tar"
