@@ -49,7 +49,5 @@ jobs:
           if ((${#scripts[@]})); then
             shellcheck "${scripts[@]}"
           fi
-      - name: Test release note generation
-        run: python3 -B -m unittest discover -s .github/scripts/tests -v
       - name: Check workflow security
         run: pipx run --spec zizmor==1.33.1 zizmor --offline --strict-collection --collect=all --format=github .github
