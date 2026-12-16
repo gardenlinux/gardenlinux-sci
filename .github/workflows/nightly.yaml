@@ -28,8 +28,15 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+  apt_repo:
+    name: Publish backport APT archive
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/apt-repo.yml
   build:
-    needs: [checkout]
+    needs: [checkout, apt_repo]
     # Required by the pinned upstream workflow, including for target: dev.
     permissions:
       contents: read
