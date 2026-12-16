@@ -3,6 +3,20 @@
   "customManagers": [
     {
       "customType": "regex",
+      "description": "Update SCI backport packages in package-releases",
+      "managerFilePatterns": [
+        "/^package-releases$/"
+      ],
+      "matchStrings": [
+        "(?<indentation>(?:^|\\n)[ \\t]*)(?<depName>gardenlinux/package-\\S+)[ \\t]+(?<currentValue>\\S+)\\+(?<depType>bp\\d+)"
+      ],
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^(?<version>.+)\\+{{{depType}}}$",
+      "versioningTemplate": "loose",
+      "autoReplaceStringTemplate": "{{{indentation}}}{{{depName}}} {{{newValue}}}+{{{depType}}}"
+    },
+    {
+      "customType": "regex",
       "description": "Update libvirt package version for rel-2150-dev",
       "managerFilePatterns": [
         "/features/_kvmCh/exec\\.config$/",

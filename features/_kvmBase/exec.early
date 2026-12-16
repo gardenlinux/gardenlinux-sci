@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+
+set -eufo pipefail
+
+# fetch-sci-apt verified the archive signature before the build.
+cat > /etc/apt/sources.list.d/sci-apt.sources <<'SOURCES'
+Types: deb
+URIs: file:///builder/.build/apt
+Suites: ./
+Trusted: yes
+SOURCES
+# Backports win over newer upstream packages.
+cat > /etc/apt/preferences.d/sci-apt.pref <<'PREF'
+Package: *
+Pin: origin ""
+Pin-Priority: 1100
+PREF
+apt-get update
