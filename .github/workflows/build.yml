@@ -1,0 +1,168 @@
+# Local adapter for gardenlinux/gardenlinux build.yml at
+# 2c13d3c6f94c8ad315b2817493464c87b525a946. Keep upstream jobs pinned;
+# reuse published platform-test images regardless of the caller event.
+name: build
+permissions:
+  contents: read
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Garden Linux version"
+        type: string
+        default: today
+      target:
+        type: string
+        default: dev
+      flavors_parse_params_test:
+        description: 'Run bin/parse_flavors.py with these parameters'
+        default: '--exclude "bare-*" --no-arch --json-by-arch --build --test'
+        type: string
+      flavors_matrix:
+        description: 'Already generated GitHub workflow flavors matrix'
+        type: string
+      platform_test_tag:
+        description: 'Tag to run platform-test containers. "latest" or GL version. Tag must be available in `ghcr.io/gardenlinux/gardenlinux/platform-test-*`'
+        type: string
+        default: latest
+      flavors_parse_params_test_bare:
+        description: "Run bin/parse_flavors.py with these parameters for bare flavors"
+        default: '--include-only "bare-*" --no-arch --json-by-arch --build --test'
+        type: string
+      fail_fast:
+        description: "Cancel workflow run on first error"
+        type: boolean
+        default: false
+    secrets:
+      aws_region:
+        required: false
+      aws_kms_role:
+        required: false
+      aws_oidc_session:
+        required: false
+      secureboot_db_kms_arn:
+        required: false
+    outputs:
+      flavors_matrix:
+        value: ${{ jobs.flavors_matrix.outputs.matrix }}
+      version:
+        value: ${{ jobs.requirements.outputs.version }}
+      bare_flavors_matrix:
+        value: ${{ jobs.bare_flavors_matrix.outputs.matrix }}
+jobs:
+  requirements:
+    name: Prepare build requirements
+    uses: gardenlinux/gardenlinux/.github/workflows/build_requirements.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    with:
+      version: ${{ inputs.version == '' && 'now' || inputs.version }}
+      target: ${{ inputs.target }}
+    permissions:
+      actions: write # TODO: 3215 elevated permissions for included workflow
+  bootstrap:
+    needs: requirements
+    name: Bootstrap build
+    permissions:
+      contents: read
+      actions: write
+    uses: gardenlinux/gardenlinux/.github/workflows/build_bootstrap.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    with:
+      commit_id: ${{ needs.requirements.outputs.commit_id }}
+      version: ${{ needs.requirements.outputs.version }}
+  flavors_matrix:
+    name: Generate flavors matrix to build
+    permissions:
+      contents: read
+    uses: gardenlinux/gardenlinux/.github/workflows/build_flavors_matrix.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    with:
+      flags: ${{ inputs.flavors_parse_params_test }}
+      flavors_matrix: ${{ inputs.flavors_matrix }}
+  flavors:
+    needs: [bootstrap, flavors_matrix, requirements]
+    name: Build flavors
+    strategy:
+      matrix: ${{ fromJson(needs.flavors_matrix.outputs.matrix ) }}
+      fail-fast: ${{ inputs.fail_fast }}
+    with:
+      arch: ${{ matrix.arch }}
+      flavor: ${{ matrix.flavor }}
+      commit_id: ${{ needs.requirements.outputs.commit_id }}
+      version: ${{ needs.requirements.outputs.version }}
+      signing_env: ${{ needs.requirements.outputs.signing_env }}
+    uses: gardenlinux/gardenlinux/.github/workflows/build_flavor.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    secrets:
+      aws_region: ${{ secrets.aws_region }}
+      aws_kms_role: ${{ secrets.aws_kms_role }}
+      aws_oidc_session: ${{ secrets.aws_oidc_session }}
+      secureboot_db_kms_arn: ${{ secrets.secureboot_db_kms_arn }}
+    permissions:
+      id-token: write
+      actions: write
+  kmodbuild_container:
+    needs: [flavors, requirements]
+    name: Build kernel module build dev container
+    uses: gardenlinux/gardenlinux/.github/workflows/build_kmodbuild_container.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    with:
+      version: ${{ needs.requirements.outputs.version }}
+    permissions:
+      actions: write
+  bare_flavors_matrix:
+    name: Generate bare flavors matrix to build
+    permissions:
+      contents: read
+    uses: gardenlinux/gardenlinux/.github/workflows/build_flavors_matrix.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    with:
+      flags: ${{ inputs.flavors_parse_params_test_bare }}
+  bare_flavors:
+    needs: [bootstrap, bare_flavors_matrix, requirements]
+    name: Build bare flavors
+    strategy:
+      matrix: ${{ fromJson(needs.bare_flavors_matrix.outputs.matrix) }}
+      fail-fast: ${{ inputs.fail_fast }}
+    with:
+      arch: ${{ matrix.arch }}
+      bare_flavor: ${{ matrix.flavor }}
+      commit_id: ${{ needs.requirements.outputs.commit_id }}
+      version: ${{ needs.requirements.outputs.version }}
+    uses: gardenlinux/gardenlinux/.github/workflows/build_bare_flavor.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    permissions:
+      actions: write
+  platform_test_image:
+    needs: requirements
+    name: Build platform-test image
+    uses: $/.github/workflows/reuse_platform_test_images.yml
+    with:
+      platform_test_tag: ${{ inputs.platform_test_tag }}
+    permissions:
+      actions: write
+      packages: write
+  test_distribution_build: # backport from 1877
+    needs: requirements
+    name: Build and cache test distribution
+    permissions:
+      contents: read
+      actions: write
+    uses: gardenlinux/gardenlinux/.github/workflows/build_tests_ng.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    with:
+      commit_id: ${{ needs.requirements.outputs.commit_id }}
+      version: ${{ needs.requirements.outputs.version }}
+  upload_flavor_version_data:
+    needs: [requirements, flavors]
+    name: Store flavor version data
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Store data in JSON file
+        env:
+          BUILD_COMMIT: ${{ needs.requirements.outputs.commit_id }}
+          BUILD_VERSION: ${{ needs.requirements.outputs.version }}
+          BUILD_TARGET: ${{ needs.requirements.outputs.target }}
+        run: |
+          jq -n --arg commit_id "$BUILD_COMMIT" --arg version "$BUILD_VERSION" \
+            --arg target "$BUILD_TARGET" \
+            '{commit_id: $commit_id, version: $version, target: $target}' > flavor_version_data.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # pin@v7.0.1
+        with:
+          name: flavor-version-data
+          path: flavor_version_data.json
+          if-no-files-found: error
