@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+cache="$SRCDIR/config/base-image"
+[ -d "$cache" ] || cache="$SRCDIR/base-image"
+
+packages() {
+    jq -r '.components[] | select((.purl // "") | startswith("pkg:deb/")) | .name' "$1" | sort -u
+}
+
+shared=$(mktemp)
+packages "$cache/openstack.sbom" >"$shared"
+for sbom in "$cache"/*.sbom; do
+    packages "$sbom" | comm -12 "$shared" - >"$shared.next"
+    mv "$shared.next" "$shared"
+done
+
+installed=$(dpkg-query -W -f '${Package}\n' | sort -u)
+drop=$(printf '%s\n' "$installed" | comm -23 - "$shared")
+[ -n "$drop" ] || exit 0
+
+# Autoremove must not take shared packages along with the dropped ones.
+xargs apt-mark manual <"$shared" >/dev/null
+# The kernel hooks update boot loader entries on the ESP, which this tree
+# lacks; the sysexts only use /usr.
+rm -rf "$BUILDROOT/etc/kernel/postrm.d"
+# shellcheck disable=SC2086
+mkosi-remove $drop
+rm -f "$shared"
