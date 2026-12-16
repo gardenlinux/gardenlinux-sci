@@ -41,8 +41,19 @@ jobs:
         run: |
           echo "VERSION=$(cat VERSION)" >> "$GITHUB_OUTPUT"
 
-  build:
+  apt_repo:
+    name: Publish backport APT archive
     needs: [set_version]
+    # Fork PRs get neither packages: write nor an OIDC token.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/apt-repo.yml
+
+  build:
+    needs: [set_version, apt_repo]
     # Do not run the privileged upstream build against fork PR code.
     if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository) }}
     # Required by the pinned upstream reusable workflow, even for target: dev.

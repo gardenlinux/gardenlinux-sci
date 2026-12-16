@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Fetch the backport APT directory for package-releases and verify its signature.
+# Usage: bin/fetch-sci-apt <dest-dir>
+set -euo pipefail
+
+dest=$1
+ref=ghcr.io/gardenlinux/gardenlinux-sci/apt:$(sha256sum < package-releases | cut -c1-64)
+engine=${CONTAINER_ENGINE:-podman}
+
+rm -rf "$dest"
+mkdir -p "$dest"
+"$engine" run --rm ghcr.io/sigstore/cosign/cosign:v3.1.6 verify \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/gardenlinux/gardenlinux-sci/\.github/workflows/apt-repo\.yml@' \
+  "$ref" > /dev/null
+"$engine" run --rm -v "$(realpath "$dest"):/work" -w /work ghcr.io/oras-project/oras:v1.2.2 pull "$ref"
