@@ -36,7 +36,9 @@ jobs:
       actions: write
       id-token: write
       packages: write
-    uses: gardenlinux/gardenlinux/.github/workflows/build.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    # Local adapter keeps upstream builds pinned and reuses published test images,
+    # including when this pipeline is called by a release-tag push.
+    uses: ./.github/workflows/build.yml
     with:
       version: ${{ inputs.version || 'now' }}
       # to set target to "release" or "nightly" we need proper KMS secrets
