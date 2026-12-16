@@ -18,7 +18,7 @@ runs:
         URL="https://download.cirros-cloud.net/0.6.3/cirros-0.6.3-x86_64-disk.img"
         SHA256="7d6355852aeb6dbcd191bcda7cd74f1536cfe5cbf8a10495a7283a8396e4b75b"
 
-        wget -q "$URL" -O /opt/cirros.qcow2
+        curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o /opt/cirros.qcow2 "$URL"
         echo "$SHA256  /opt/cirros.qcow2" | sha256sum -c -
 
     - name: Generate raw CirrOS image for CHV
