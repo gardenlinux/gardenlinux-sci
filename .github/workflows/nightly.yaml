@@ -35,7 +35,7 @@ jobs:
       contents: read
       actions: write
       id-token: write
-    uses: gardenlinux/gardenlinux/.github/workflows/build.yml@ed75af27781084f5e6742bab59b89861150098d8
+    uses: gardenlinux/gardenlinux/.github/workflows/build.yml@1c5f95055b8e55ce64f60a72b6109ac20fc08fe9
     with:
       version: ${{ inputs.version || 'now' }}
       # to set target to "release" or "nightly" we need proper KMS secrets
@@ -72,7 +72,7 @@ jobs:
       contents: read
       packages: write
     # use custom upload_oci.yml as we do not sign the images
-    # uses: gardenlinux/gardenlinux/.github/workflows/upload_oci.yml@cd884315a26cfc67accc4b3b1f74beca9eabb873
+    # uses: gardenlinux/gardenlinux/.github/workflows/upload_oci.yml@1c5f95055b8e55ce64f60a72b6109ac20fc08fe9
     uses: ./.github/workflows/upload_oci.yml
     with:
       version: ${{ needs.build.outputs.version }}
