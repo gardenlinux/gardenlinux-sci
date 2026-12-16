@@ -1,0 +1,3 @@
+# Needed by QEMU sysexts built against openstack-gardener_prod, where
+# open-vm-tools already provides libfuse3-4.
+libfuse3-4

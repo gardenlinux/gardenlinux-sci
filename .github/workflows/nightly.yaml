@@ -76,6 +76,19 @@ jobs:
     uses: ./.github/workflows/upload_oci.yml
     with:
       version: ${{ needs.build.outputs.version }}
+      # Patch release tags and manual patch dispatches keep the default
+      # bare-* exclusion and also skip controlplane images. Everything else
+      # publishes all flavors.
+      flavor_filter: >-
+        ${{
+          (
+            github.ref_type == 'tag' && !endsWith(github.ref_name, '.0')
+            || github.ref_type != 'tag' && github.event_name == 'workflow_dispatch'
+              && !endsWith(needs.build.outputs.version, '.0')
+          )
+          && '--exclude ''bare-*'' --exclude ''baremetal-controlplane*'''
+          || ''
+        }}
   test:
     name: Test nightly image
     needs: [meta, upload_oci]
