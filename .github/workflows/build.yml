@@ -133,6 +133,7 @@ jobs:
     with:
       platform_test_tag: ${{ inputs.platform_test_tag }}
     permissions:
+      contents: read
       actions: write
       packages: write
   test_distribution_build: # backport from 1877
