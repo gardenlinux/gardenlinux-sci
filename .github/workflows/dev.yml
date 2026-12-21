@@ -49,7 +49,7 @@ jobs:
       contents: read
       actions: write
       id-token: write
-    uses: gardenlinux/gardenlinux/.github/workflows/build.yml@ed75af27781084f5e6742bab59b89861150098d8
+    uses: gardenlinux/gardenlinux/.github/workflows/build.yml@067d67f23e06e7f0137dce67ed65c5dfcf641924
     with:
       version: ${{ needs.set_version.outputs.VERSION }}
       # to set target to "release" or "nightly" we need proper KMS secrets
