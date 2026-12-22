@@ -18,7 +18,7 @@ permissions:
 jobs:
   generate_matrix_publish:
     name: Generate flavors matrix to publish
-    uses: gardenlinux/gardenlinux/.github/workflows/build_flavors_matrix.yml@cd884315a26cfc67accc4b3b1f74beca9eabb873
+    uses: gardenlinux/gardenlinux/.github/workflows/build_flavors_matrix.yml@067d67f23e06e7f0137dce67ed65c5dfcf641924
     with:
       flags: '${{ inputs.flavor_filter }} --no-arch --json-by-arch --build --test'
   upload_gl_artifacts:
