@@ -52,7 +52,7 @@ on:
 jobs:
   requirements:
     name: Prepare build requirements
-    uses: gardenlinux/gardenlinux/.github/workflows/build_requirements.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    uses: gardenlinux/gardenlinux/.github/workflows/build_requirements.yml@1a8539bfd45de421d7d1954ec8f06b2a7fa2150a
     with:
       version: ${{ inputs.version == '' && 'now' || inputs.version }}
       target: ${{ inputs.target }}
@@ -64,7 +64,7 @@ jobs:
     permissions:
       contents: read
       actions: write
-    uses: gardenlinux/gardenlinux/.github/workflows/build_bootstrap.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    uses: gardenlinux/gardenlinux/.github/workflows/build_bootstrap.yml@1a8539bfd45de421d7d1954ec8f06b2a7fa2150a
     with:
       commit_id: ${{ needs.requirements.outputs.commit_id }}
       version: ${{ needs.requirements.outputs.version }}
@@ -72,7 +72,7 @@ jobs:
     name: Generate flavors matrix to build
     permissions:
       contents: read
-    uses: gardenlinux/gardenlinux/.github/workflows/build_flavors_matrix.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    uses: gardenlinux/gardenlinux/.github/workflows/build_flavors_matrix.yml@1a8539bfd45de421d7d1954ec8f06b2a7fa2150a
     with:
       flags: ${{ inputs.flavors_parse_params_test }}
       flavors_matrix: ${{ inputs.flavors_matrix }}
@@ -88,7 +88,7 @@ jobs:
       commit_id: ${{ needs.requirements.outputs.commit_id }}
       version: ${{ needs.requirements.outputs.version }}
       signing_env: ${{ needs.requirements.outputs.signing_env }}
-    uses: gardenlinux/gardenlinux/.github/workflows/build_flavor.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    uses: gardenlinux/gardenlinux/.github/workflows/build_flavor.yml@1a8539bfd45de421d7d1954ec8f06b2a7fa2150a
     secrets:
       aws_region: ${{ secrets.aws_region }}
       aws_kms_role: ${{ secrets.aws_kms_role }}
@@ -100,7 +100,7 @@ jobs:
   kmodbuild_container:
     needs: [flavors, requirements]
     name: Build kernel module build dev container
-    uses: gardenlinux/gardenlinux/.github/workflows/build_kmodbuild_container.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    uses: gardenlinux/gardenlinux/.github/workflows/build_kmodbuild_container.yml@1a8539bfd45de421d7d1954ec8f06b2a7fa2150a
     with:
       version: ${{ needs.requirements.outputs.version }}
     permissions:
@@ -109,7 +109,7 @@ jobs:
     name: Generate bare flavors matrix to build
     permissions:
       contents: read
-    uses: gardenlinux/gardenlinux/.github/workflows/build_flavors_matrix.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    uses: gardenlinux/gardenlinux/.github/workflows/build_flavors_matrix.yml@1a8539bfd45de421d7d1954ec8f06b2a7fa2150a
     with:
       flags: ${{ inputs.flavors_parse_params_test_bare }}
   bare_flavors:
@@ -123,7 +123,7 @@ jobs:
       bare_flavor: ${{ matrix.flavor }}
       commit_id: ${{ needs.requirements.outputs.commit_id }}
       version: ${{ needs.requirements.outputs.version }}
-    uses: gardenlinux/gardenlinux/.github/workflows/build_bare_flavor.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    uses: gardenlinux/gardenlinux/.github/workflows/build_bare_flavor.yml@1a8539bfd45de421d7d1954ec8f06b2a7fa2150a
     permissions:
       actions: write
   platform_test_image:
@@ -142,7 +142,7 @@ jobs:
     permissions:
       contents: read
       actions: write
-    uses: gardenlinux/gardenlinux/.github/workflows/build_tests_ng.yml@2c13d3c6f94c8ad315b2817493464c87b525a946
+    uses: gardenlinux/gardenlinux/.github/workflows/build_tests_ng.yml@1a8539bfd45de421d7d1954ec8f06b2a7fa2150a
     with:
       commit_id: ${{ needs.requirements.outputs.commit_id }}
       version: ${{ needs.requirements.outputs.version }}
