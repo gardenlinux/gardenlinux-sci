@@ -1,5 +1,6 @@
 .build
 mkosi/base-image
+mkosi/mkosi.packages
 mkosi/mkosi.key
 mkosi/mkosi.crt
 mkosi/mkosi.tools

@@ -1,0 +1,3 @@
+/etc/apt/sources.list.d/sci-apt.sources
+/etc/apt/preferences.d/sci-apt.pref
+/var/lib/apt/lists/_builder_.build_apt_*
