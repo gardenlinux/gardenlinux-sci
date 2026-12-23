@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Build the signed sysext images from the sources checked out at sci/.
+set -euo pipefail
+
+args=(--build-sources= --build-sources "$PWD/sci:sci" --build-sources "$PWD/mkosi:config")
+
+# Release commits pin their version; development commits use Release= from mkosi.conf.
+version=$(cat sci/VERSION)
+if [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+  # GEP-33: the epoch ignores a pre-release suffix.
+  epoch=$(bash sci/bin/garden-version --epoch "${version%%-*}")
+  args+=(--release "$version" --source-date-epoch "$epoch")
+fi
+
+mkosi --directory mkosi "${args[@]}" build

@@ -23,10 +23,11 @@ jobs:
       - name: Check workflow syntax and shell scripts
         run: |
           shellcheck --version
-          # actionlint does not yet recognize GitHub's $/ self-repository syntax.
-          # Ignore only its format diagnostic for these two workflow calls.
+          # actionlint does not yet recognize GitHub's $/ self-repository syntax
+          # or the job.workflow_sha context property.
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 \
-            -ignore '^reusable workflow call "\$/\.github/workflows/(nightly\.yaml|cpe\.yml)" at "uses" is not following the format '
+            -ignore '^reusable workflow call "\$/\.github/workflows/(nightly\.yaml|cpe\.yml|build-sysext\.yml|test-sysext\.yml)" at "uses" is not following the format ' \
+            -ignore '^property "workflow_sha" is not defined in object type \{container: .+; status: string\}$'
       - name: Check feature hooks and standalone shell scripts
         shell: bash
         run: |
