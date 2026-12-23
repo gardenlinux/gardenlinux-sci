@@ -50,6 +50,25 @@ fi
 
 printf '%s %s %s\n' "$suite" "$expected" "$url" >"$resolved"
 
+# The sysexts must run on every host image of the release, so
+# openstack-pruned drops what is missing on any of them. The SBOMs sit next
+# to the pinned rootfs; 1877 calls the bare-metal flavor "metal".
+release_url=${url%/*}
+build=$(basename "$url" .tar.xz)
+build=${build#openstack-gardener_prod-amd64-}
+hosts=(openstack)
+case $suite in 1877.*) hosts+=(metal) ;; *) hosts+=(baremetal) ;; esac
+# openstack-pruned intersects every cached SBOM, so drop another release's.
+cmp --silent "$cache/sbom.pin" "$resolved" || rm -f "$cache"/*.sbom
+for host in "${hosts[@]}"; do
+    sbom="$cache/$host.sbom"
+    [ -s "$sbom" ] && continue
+    curl -fL --retry 3 --retry-delay 5 -o "$sbom.part" \
+        "$release_url/$host-gardener_prod-amd64-$build.sbom"
+    mv "$sbom.part" "$sbom"
+done
+cp "$resolved" "$cache/sbom.pin"
+
 sed -i "s/^Suites:.*/Suites: $suite/" "$sources"
 grep -qx "Suites: $suite" "$sources" || { echo "failed to set Suites: $suite" >&2; exit 1; }
 
