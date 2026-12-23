@@ -12,4 +12,28 @@ if [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
   args+=(--release "$version" --source-date-epoch "$epoch")
 fi
 
+if [[ -n "${SIGNING_ENV:-}" ]]; then
+  : "${SECUREBOOT_DB_KMS_ARN:?missing secureboot_db_kms_arn secret}"
+  install -D -m 644 .build/certs/secureboot.db.crt mkosi/mkosi.crt
+  # mkosi runs systemd-repart with --unshare-net and --bind /run /run;
+  # p11-kit server proxies KMS calls over a host /run Unix socket.
+  sudo install -d -o "$(id -u)" -g "$(id -g)" -m 700 /run/p11-kit
+  install -d "$HOME/.config/aws-kms-pkcs11"
+  jq -n --arg key "$SECUREBOOT_DB_KMS_ARN" \
+    '{slots: [{label: "sci-verity", kms_key_id: $key}]}' \
+    > "$HOME/.config/aws-kms-pkcs11/config.json"
+  p11_env=$(XDG_RUNTIME_DIR=/run/p11-kit p11-kit server \
+    --provider /usr/lib/x86_64-linux-gnu/pkcs11/aws_kms_pkcs11.so pkcs11:token=sci-verity)
+  eval "$p11_env"
+  trap 'kill "$P11_KIT_SERVER_PID" 2>/dev/null || true' EXIT
+  args+=(
+    --verity-certificate "$PWD/mkosi/mkosi.crt"
+    --verity-key-source provider:pkcs11
+    --verity-key pkcs11:token=sci-verity
+    --pass-environment "P11_KIT_SERVER_ADDRESS PKCS11_PROVIDER_MODULE"
+    --environment "P11_KIT_SERVER_ADDRESS=$P11_KIT_SERVER_ADDRESS"
+    --environment PKCS11_PROVIDER_MODULE=/usr/lib/x86_64-linux-gnu/pkcs11/p11-kit-client.so
+  )
+fi
+
 mkosi --directory mkosi "${args[@]}" build

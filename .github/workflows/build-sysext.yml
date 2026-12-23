@@ -7,6 +7,19 @@ on:
         description: "Certificates artifact of this run (empty: generate a local key)"
         type: string
         default: ""
+      signing_env:
+        description: "Environment with the KMS signing credentials (empty: sign with a local key)"
+        type: string
+        default: ""
+    secrets:
+      aws_region:
+        required: false
+      aws_kms_role:
+        required: false
+      aws_oidc_session:
+        required: false
+      secureboot_db_kms_arn:
+        required: false
 
 permissions:
   contents: read
@@ -14,6 +27,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    environment: ${{ inputs.signing_env }}
+    permissions:
+      contents: read
+      id-token: write
     steps:
       # Use the selected pipeline with the sources of the calling commit.
       - name: Checkout the pipeline definitions
@@ -41,6 +58,14 @@ jobs:
           name: ${{ inputs.certs_artifact }}
           path: .build/certs
 
+      - name: Setup AWS KMS PKCS#11 signing
+        if: ${{ inputs.signing_env != '' }}
+        uses: ./.github/actions/setup-kms-pkcs11
+        with:
+          aws_region: ${{ secrets.aws_region }}
+          aws_kms_role: ${{ secrets.aws_kms_role }}
+          aws_oidc_session: ${{ secrets.aws_oidc_session }}
+
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -59,18 +84,20 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Generate a local signing key
-        if: ${{ inputs.certs_artifact == '' }}
+        if: ${{ inputs.certs_artifact == '' && inputs.signing_env == '' }}
         run: |
           test -s mkosi/mkosi.key || mkosi --directory mkosi genkey
 
       - name: Use the supplied local signing key
-        if: ${{ inputs.certs_artifact != '' }}
+        if: ${{ inputs.certs_artifact != '' && inputs.signing_env == '' }}
         run: |
           install -D -m 600 .build/certs/secureboot.db.key mkosi/mkosi.key
           install -D -m 644 .build/certs/secureboot.db.crt mkosi/mkosi.crt
 
       - name: Build sysext images
         env:
+          SIGNING_ENV: ${{ inputs.signing_env }}
+          SECUREBOOT_DB_KMS_ARN: ${{ secrets.secureboot_db_kms_arn }}
           GITHUB_TOKEN: ${{ github.token }}
         run: ./bin/build-sysext
 
