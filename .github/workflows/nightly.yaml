@@ -75,7 +75,7 @@ jobs:
       contents: read
       packages: write
     # use custom upload_oci.yml as we do not sign the images
-    # uses: gardenlinux/gardenlinux/.github/workflows/upload_oci.yml@ed75af27781084f5e6742bab59b89861150098d8
+    # uses: gardenlinux/gardenlinux/.github/workflows/upload_oci.yml@d09e52eff415145c6780c5eb8b83e0aceb67b2fc
     uses: ./.github/workflows/upload_oci.yml
     with:
       version: ${{ needs.build.outputs.version }}
