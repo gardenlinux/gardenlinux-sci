@@ -1,6 +1,6 @@
+dmsetup
 dracut
 dracut-core
-dracut-live
 binutils
 isolinux
 python3-pefile
