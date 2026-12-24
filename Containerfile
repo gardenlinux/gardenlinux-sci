@@ -1,3 +1,3 @@
-FROM ghcr.io/gardenlinux/builder:0196add0ce875ac0b7721c19b2ee3ac37cf84387@sha256:a25e60658d595f0040b516fedaa067802e69f40810ebdd95ade5a59385eabf4c
+FROM ghcr.io/gardenlinux/builder:b1bd42a6b2fd333a7e1f109d53a213fe5df5a70e@sha256:3bd3871475c55a54be844063fae4e83ea30522182dd0463595ff1701bea59c47
 
 RUN sed 's/version="$2"/version=\$(echo \$2 | cut -d. -f 1-2)/' -i /builder/bootstrap
